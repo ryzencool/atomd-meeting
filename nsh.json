@@ -1,0 +1,22 @@
+{
+  "build": 1,
+  "capabilities": {
+    "host": [
+      "atomd.voice.record.*",
+      "atomd.ai.*",
+      "atomd.audio.apps",
+      "atomd.vault.create",
+      "atomd.vault.read",
+      "atomd.vault.modify",
+      "atomd.attachments.save",
+      "atomd.workspace.open",
+      "atomd.ui.*",
+      "atomd.panel.post"
+    ]
+  },
+  "entry": "App.tsx",
+  "id": "dev.atomd.plugin.meeting",
+  "name": "meeting",
+  "theme": "atomd-theme.json",
+  "version": "0.1.0"
+}

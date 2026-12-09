@@ -1,0 +1,109 @@
+{
+  "$schema": "./manifest.schema.json",
+  "activation": [
+    "onStartup"
+  ],
+  "api": 1,
+  "author": "atomd",
+  "authorUrl": "https://github.com/atomd-app",
+  "contributes": {
+    "commands": [
+      {
+        "id": "meeting.start",
+        "title": "%command.start%"
+      },
+      {
+        "id": "meeting.stop",
+        "title": "%command.stop%"
+      },
+      {
+        "id": "meeting.open-card",
+        "title": "%command.openCard%"
+      }
+    ],
+    "ribbon": [
+      {
+        "icon": "mic",
+        "id": "card",
+        "title": "%view.card%",
+        "view": "card"
+      }
+    ],
+    "views": [
+      {
+        "entry": "panels/card/bundle.js",
+        "icon": "mic",
+        "id": "card",
+        "kind": "app",
+        "placement": "right",
+        "singleton": true,
+        "source": "panels/Card.tsx",
+        "title": "%view.card%"
+      }
+    ],
+    "settings": [
+      {
+        "key": "ask",
+        "type": "boolean",
+        "title": "%settings.ask%",
+        "description": "%settings.ask.help%",
+        "default": true
+      },
+      {
+        "key": "ignore",
+        "type": "string",
+        "title": "%settings.ignore%",
+        "description": "%settings.ignore.help%",
+        "default": ""
+      },
+      {
+        "key": "source",
+        "type": "select",
+        "title": "%settings.source%",
+        "default": "both",
+        "options": [
+          {
+            "value": "both",
+            "label": "%settings.source.both%"
+          },
+          {
+            "value": "system",
+            "label": "%settings.source.system%"
+          },
+          {
+            "value": "mic",
+            "label": "%settings.source.mic%"
+          }
+        ]
+      },
+      {
+        "key": "model",
+        "type": "model",
+        "title": "%settings.model%",
+        "description": "%settings.model.help%",
+        "default": ""
+      },
+      {
+        "key": "every",
+        "type": "number",
+        "title": "%settings.every%",
+        "default": 60
+      },
+      {
+        "key": "folder",
+        "type": "string",
+        "title": "%settings.folder%",
+        "default": "Meetings",
+        "scope": "synced"
+      }
+    ]
+  },
+  "description": "%plugin.description%",
+  "id": "meeting",
+  "minApi": "1.51",
+  "name": "%plugin.name%",
+  "platforms": [
+    "desktop"
+  ],
+  "version": "0.1.0"
+}
