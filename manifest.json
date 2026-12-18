@@ -100,7 +100,7 @@
   },
   "description": "%plugin.description%",
   "id": "meeting",
-  "minApi": "1.51",
+  "minApi": "1.52",
   "name": "%plugin.name%",
   "platforms": [
     "desktop"

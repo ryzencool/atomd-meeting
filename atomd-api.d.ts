@@ -131,12 +131,12 @@ export type GraphPage = {
 };
 export type ResolvedLink = { path: string | null; subpath?: string; line?: number };
 export type FileStat = { path: string; isFile: boolean; isFolder: boolean; size: number; mtime: number; ctime: number };
-/** A card in a margin (`atomd.editor.setMargin`): anchored to `from`..`to` (positions as `atomd.editor.textblocks` gives them; `to` omitted, a point). atomd draws its head (`title`, `meta` muted beside it: an author, a time, a pronunciation; `actions` as icon buttons, their presses `atomd.view.event`s with `card` and `path`, as its body's), a bar in `tone`, and `body`'s elements below; `collapsed` shows the head alone until the user opens it. A `title` or a `body` at least. */
+/** A card in a margin (`atomd.editor.setMargin`): anchored to `from`..`to` (positions as `atomd.editor.textblocks` gives them; `to` omitted, a point). atomd draws its head (`title`, `meta` muted beside it: an author, a time, a pronunciation; `actions` as icon buttons, their presses `atomd.view.event`s with `card` and `path`, as its body's), a bar in `tone`, and `spec` below; `collapsed` shows the head alone until the user opens it. A `title` or a `spec` at least. */
 export type MarginCard = {
   id: string; from: number; to?: number;
   title?: string; meta?: string; tone?: "primary" | "destructive" | "success" | "link" | "marker" | "muted-foreground";
   collapsed?: boolean; actions?: { id: string; icon: IconName; label?: string }[];
-  body?: unknown[];
+  spec?: UiSpec;
 };
 /** A whiteboard's node, as JSON Canvas writes it: `type` is `text` (`text`), `file` (`file`, `subpath`), `link` (`url`) or `group` (`label`, `background`); `color` `"1"`..`"6"` or `#rrggbb`. Fields of its own are kept.
  * @since API 1.42
@@ -321,6 +321,69 @@ export type FilesPage = {
   next: string | null;
   ready: boolean;
 };
+/** An expression a prop may be: `$state`, `$bindState`, `$item`, `$bindItem`, `$index`, `$cond` (with `$then`, `$else`), `$template` (docs/ui-specs.md). */
+export type UiExpr = { [key: `$${string}`]: unknown };
+/** What an event does: atomd changes the state (`setState`, `pushState`, `removeState`) or tells the plugin (`emit`). */
+export type UiAction = { action: "setState" | "pushState" | "removeState" | "emit" | "open" | "command"; params?: Record<string, unknown> };
+/** The props of each type of atomd's catalog. */
+export interface UiProps {
+  /** children one under another */
+  Column: { gap?: number | UiExpr; };
+  /** children side by side, centered across */
+  Row: { gap?: number | UiExpr; justify?: "start" | "center" | "end" | "between" | UiExpr; };
+  /** a bordered card */
+  Card: { gap?: number | UiExpr; };
+  /** a message bubble on the right */
+  Bubble: { gap?: number | UiExpr; };
+  /** the box around a message input */
+  Composer: { gap?: number | UiExpr; };
+  /** a paragraph of text */
+  Text: { text: unknown | UiExpr; tone?: "muted" | "faint" | "danger" | "accent" | UiExpr; size?: "xs" | "sm" | "lg" | UiExpr; weight?: "medium" | "semibold" | UiExpr; mono?: boolean | UiExpr; strike?: boolean | UiExpr; center?: boolean | UiExpr; };
+  /** an icon */
+  Icon: { name: string | UiExpr; size?: number | UiExpr; tone?: "muted" | "faint" | "danger" | "accent" | UiExpr; };
+  /** a small label */
+  Chip: { text: unknown | UiExpr; icon?: string | UiExpr; };
+  /** an activity line */
+  Status: { text: unknown | UiExpr; };
+  /** what an empty view says */
+  Empty: { icon?: string | UiExpr; title?: unknown | UiExpr; text?: unknown | UiExpr; };
+  /** a find and replace preview */
+  Diff: { before?: unknown | UiExpr; after?: unknown | UiExpr; };
+  /** a line across */
+  Divider: { };
+  /** a button */
+  Button: { label: unknown | UiExpr; variant?: "primary" | UiExpr; submits?: string | UiExpr; };
+  /** a button showing an icon */
+  IconButton: { icon: string | UiExpr; label?: unknown | UiExpr; variant?: "round" | UiExpr; submits?: string | UiExpr; };
+  /** a text field; Return submits it, which clears it */
+  Input: { value?: string | UiExpr; placeholder?: unknown | UiExpr; multiline?: boolean | UiExpr; autofocus?: boolean | UiExpr; };
+  /** Markdown, read only */
+  Markdown: { text: unknown | UiExpr; sourcePath?: string | UiExpr; };
+  /** an image */
+  Image: { src: string | UiExpr; alt?: unknown | UiExpr; width?: number | UiExpr; };
+  /** a table; a cell is text, a number or { "element": id } */
+  Table: { columns?: unknown[] | UiExpr; rows?: unknown[] | UiExpr; };
+  /** a switch */
+  Toggle: { label?: unknown | UiExpr; value?: boolean | UiExpr; };
+  /** a checkbox */
+  Checkbox: { label?: unknown | UiExpr; value?: boolean | UiExpr; };
+  /** one of a few options, side by side */
+  Select: { options: unknown[] | UiExpr; value?: unknown | UiExpr; };
+  /** a number picked by dragging */
+  Slider: { label?: unknown | UiExpr; min?: number | UiExpr; max?: number | UiExpr; step?: number | UiExpr; value?: number | UiExpr; };
+  /** a bar filled 0 to 1 */
+  Progress: { value: number | UiExpr; };
+}
+/** One element of a spec: its type, props, children (ids), and when it shows, repeats and what its events do. */
+export type UiElement = { [T in keyof UiProps]: {
+  type: T; props?: UiProps[T]; children?: string[];
+  visible?: unknown; repeat?: { statePath: string | { $item: string }; key?: string };
+  on?: Record<string, UiAction | UiAction[]>;
+} }[keyof UiProps];
+/** A UI spec (json-render's format): `root` names the element at the top. */
+export type UiSpec = { spec?: 1; root: string; elements: Record<string, UiElement>; state?: Record<string, unknown> };
+/** What a view shows (`atomd.ui.render`): buttons in its bar, its spec, and an element of the spec pinned below (`footer`). */
+export type ViewContent = { actions?: { id: string; icon: IconName; label?: string }[]; spec?: UiSpec; footer?: string; follow?: boolean };
 
 /** Calls (`host.call(name, data)`), answered. */
 export interface HostCalls {
@@ -335,7 +398,7 @@ export interface HostCalls {
   /** Shows its views.
    * @since API 1.0
    */
-  "atomd.ui.render": { data: { view?: string; leaf?: string; content: unknown }; result: null };
+  "atomd.ui.render": { data: { view?: string; leaf?: string; content: ViewContent | null }; result: null };
   /** Shows notices.
    * @since API 1.0
    */
@@ -511,7 +574,7 @@ export interface HostCalls {
   /** Shows dialogs of its own.
    * @since API 1.18
    */
-  "atomd.ui.modal": { data: { id: string; title: string; body?: unknown[]; view?: string; data?: unknown; size?: "small" | "medium" | "large" | "full"; width?: number; height?: number; buttons?: { id: string; label: string; variant?: "primary" | "danger" }[] }; result: { button: string | null; values: Record<string, unknown>; value?: unknown } | null };
+  "atomd.ui.modal": { data: { id: string; title: string; spec?: UiSpec; view?: string; data?: unknown; size?: "small" | "medium" | "large" | "full"; width?: number; height?: number; buttons?: { id: string; label: string; variant?: "primary" | "danger" }[] }; result: { button: string | null; values: Record<string, unknown>; state?: Record<string, unknown>; value?: unknown } | null };
   /** Fills its submenus.
    * @since API 1.18
    */
@@ -595,7 +658,7 @@ export interface HostCalls {
   /** Previews links.
    * @since API 1.24
    */
-  "atomd.link.preview": { data: { seq: number; title?: string | null; body: unknown[] | null }; result: null };
+  "atomd.link.preview": { data: { seq: number; title?: string | null; spec: UiSpec | null }; result: null };
   /** Edits notes as you save them.
    * @since API 1.24
    */
@@ -783,7 +846,7 @@ export interface HostPosts {
   /** Draws code blocks and file embeds in notes.
    * @since API 1.2
    */
-  "atomd.ui.block": { data: { key: string; body: unknown[] } };
+  "atomd.ui.block": { data: { key: string; spec: UiSpec } };
   /** Updates its toolbar buttons.
    * @since API 1.3
    */

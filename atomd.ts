@@ -1,8 +1,8 @@
 // Typed helpers for atomd's plugin API 1 (https://app.dinoai.fun/docs/atomd/dev/reference/host-api/).
 // Copy this file, atomd-api.d.ts and atomd-icons.d.ts into your plugin.
 import { host, platform } from "nsh";
-import type { Edit, HostCalls, HostParams, HostPosts, IconName, NoteRef, PickItem, SetTask, TasksQuery, MarginCard, ViewHeader, CanvasOp, Transcript, TranscriptSegment, VoiceEnded, RecordSource, Recorded, RecordedAudio, RecordStatus, AiModel, ChatMessage, ChatReply, AudioApp } from "./atomd-api";
-export type { CommandInfo, Edit, HostParams, IconName, Metadata, Note, NoteInfo, NoteRef, NoteWithHash, PickItem, SetTask, Task, TasksQuery, Transcript, TranscriptSegment, VoiceEnded, VoiceModel, RecordSource, Recorded, RecordedAudio, RecordStatus, AiModel, ChatMessage, ChatReply, AudioApp } from "./atomd-api";
+import type { Edit, HostCalls, HostParams, HostPosts, IconName, NoteRef, UiAction, UiElement, UiProps, UiSpec, ViewContent, PickItem, SetTask, TasksQuery, MarginCard, ViewHeader, CanvasOp, Transcript, TranscriptSegment, VoiceEnded, RecordSource, Recorded, RecordedAudio, RecordStatus, AiModel, ChatMessage, ChatReply, AudioApp } from "./atomd-api";
+export type { CommandInfo, Edit, HostParams, IconName, UiAction, UiElement, UiExpr, UiProps, UiSpec, ViewContent, Metadata, Note, NoteInfo, NoteRef, NoteWithHash, PickItem, SetTask, Task, TasksQuery, Transcript, TranscriptSegment, VoiceEnded, VoiceModel, RecordSource, Recorded, RecordedAudio, RecordStatus, AiModel, ChatMessage, ChatReply, AudioApp } from "./atomd-api";
 
 /** Calls an API and reads its result. */
 export function call<K extends keyof HostCalls>(
@@ -42,33 +42,67 @@ export type CommandContext = {
 
 export type Tone = "muted" | "faint" | "danger" | "accent";
 
-export type Element =
-  | { type: "column" | "row"; children: Element[]; gap?: number; justify?: "start" | "center" | "end" | "between" }
-  | { type: "card" | "bubble" | "composer"; children: Element[] }
-  | {
-      type: "text"; text: string; tone?: Tone; size?: "xs" | "sm" | "lg";
-      weight?: "medium" | "semibold"; mono?: boolean; strike?: boolean; center?: boolean;
-    }
-  | { type: "icon"; name: IconName; size?: number; tone?: Tone }
-  | { type: "chip"; text: string; icon?: IconName }
-  | { type: "status"; text: string }
-  | { type: "empty"; icon?: IconName; title: string; text?: string }
-  | { type: "diff"; before: string; after: string }
-  | { type: "divider" }
-  | { type: "button"; id: string; label: string; variant?: "primary"; submits?: string }
-  | { type: "icon_button"; id: string; icon: IconName; label: string; variant?: "round" }
-  | { type: "input"; id: string; placeholder?: string; multiline?: boolean; autofocus?: boolean };
+/** An element of a UI written as a tree (docs/ui-specs.md): its children
+ * inline, its `id` its own or made from its place. Give an `id` to what
+ * sends events (buttons, inputs, toggles): `ViewEvent.id` is it. */
+export type UiNode = { [T in keyof UiProps]: {
+  type: T; id?: string; props?: UiProps[T]; children?: UiNode[];
+  visible?: unknown; repeat?: { statePath: string | { $item: string }; key?: string };
+  on?: Record<string, UiAction | UiAction[]>;
+} }[keyof UiProps];
 
+/** Adds tree `n` to `elements`, its elements without an id named from
+ * their place (`at`): its root's id. */
+function flatten(elements: Record<string, UiElement>, n: UiNode, at: string): string {
+  const id = n.id ?? at;
+  if (elements[id]) throw new Error(`UI element id "${id}" is there twice`);
+  const { id: _, children, ...rest } = n;
+  const el = { ...rest } as UiElement;
+  elements[id] = el;
+  if (children?.length) el.children = children.map((c, i) => flatten(elements, c, `${at}.${i}`));
+  return id;
+}
+
+const column = (ui: UiNode | UiNode[], gap: number): UiNode =>
+  Array.isArray(ui) ? { type: "Column", props: { gap }, children: ui } : ui;
+
+/** A tree, or a list (a Column `gap` apart), as a spec: atomd draws a
+ * spec's flat map of elements, which this makes. `state` is its data. */
+export function spec(ui: UiNode | UiNode[], state?: Record<string, unknown>, gap = 10): UiSpec {
+  const elements: Record<string, UiElement> = {};
+  const root = flatten(elements, column(ui, gap), "r");
+  return state ? { root, elements, state } : { root, elements };
+}
+
+/** A view's content as trees: `body` (a list is a Column 14 apart),
+ * `footer` pinned below it (8 apart), drawn from one spec, so they share
+ * its `state`. */
 export type SidebarContent = {
-  actions?: { id: string; icon: IconName; label: string }[];
-  body?: Element[];
-  footer?: Element[];
+  actions?: { id: string; icon: IconName; label?: string }[];
+  body?: UiNode | UiNode[];
+  footer?: UiNode | UiNode[];
+  state?: Record<string, unknown>;
   follow?: boolean;
 };
 
+/** `content` as `atomd.ui.render` takes it: one spec. */
+export function viewContent(content: SidebarContent): ViewContent {
+  const { actions, body, footer, state, follow } = content;
+  const out: ViewContent = {};
+  if (actions) out.actions = actions;
+  if (follow !== undefined) out.follow = follow;
+  if (body === undefined && footer === undefined) return out;
+  const s = spec(body ?? [], state, 14);
+  if (footer !== undefined) out.footer = flatten(s.elements, column(footer, 8), "f");
+  out.spec = s;
+  return out;
+}
+
 /** `key` names the code block or file embed when `view` is "block". */
 export type ViewEvent = {
-  view: string; id: string; action: "press" | "submit" | "change" | "select" | "drop"; value: string | null; key?: string; leaf?: string;
+  view: string; id: string; action: "press" | "submit" | "change" | "select" | "drop"; value: unknown; key?: string; leaf?: string;
+  /** From a spec: the params of its `emit` action, and the spec's state when it has one. */
+  params?: Record<string, unknown>; state?: Record<string, unknown>;
   /** In a margin (`view` is `margin:<id>`): the card, and the note beside it. */
   card?: string; path?: string;
 };
@@ -140,7 +174,7 @@ export const applyEdits = (path: string, edits: Edit[]) =>
 
 /** Replaces what the sidebar shows. Needs `atomd.ui.render`. */
 export const renderSidebar = (content: SidebarContent) =>
-  post("atomd.ui.render", { view: "sidebar", content });
+  post("atomd.ui.render", { view: "sidebar", content: viewContent(content) });
 
 /** Shows a toast. Needs `atomd.ui.notify`. */
 export const notify = (message: string) => post("atomd.ui.notify", { message });
@@ -424,23 +458,21 @@ export const replaceSelection = (path: string, text: string) =>
  */
 export const onRenderCodeBlock = (
   language: string,
-  draw: (block: CodeBlock) => Element[] | Promise<Element[]>,
+  draw: (block: CodeBlock) => UiNode | UiNode[] | Promise<UiNode | UiNode[]>,
 ) =>
   host.on<CodeBlock>("atomd.codeblock.render", async (block) => {
     if (block.language !== language.toLowerCase()) return;
-    const body = await draw(block);
-    post("atomd.ui.block", { key: block.key, body });
+    post("atomd.ui.block", { key: block.key, spec: spec(await draw(block)) });
   });
 
 /** Draws a file embed with `contributes.embeds`. API 1.27. */
 export const onEmbed = (
-  fn: (embed: { path: string; subpath: string | null; note: string }) => Element[] | Promise<Element[]>,
+  fn: (embed: { path: string; subpath: string | null; note: string }) => UiNode | UiNode[] | Promise<UiNode | UiNode[]>,
 ) =>
   host.on<{ key: string; path: string; subpath: string | null; note: string }>(
     "atomd.embed.render",
     async ({ key, path, subpath, note }) => {
-      const body = await fn({ path, subpath, note });
-      post("atomd.ui.block", { key, body });
+      post("atomd.ui.block", { key, spec: spec(await fn({ path, subpath, note })) });
     },
   );
 
@@ -494,8 +526,14 @@ export const readCanvas = (path: string) => call("atomd.canvas.read", { path });
 export const applyCanvas = (path: string, ops: CanvasOp[], rev?: string) =>
   call("atomd.canvas.apply", rev === undefined ? { path, ops } : { path, ops, rev });
 
-export const setMargin = (path: string, margin: string, version: number, cards: MarginCard[]) =>
-  call("atomd.editor.setMargin", { path, margin, version, cards });
+/** A margin card with its `body` as a tree (made a spec, 8 apart). */
+export type MarginCardUi = Omit<MarginCard, "spec"> & { body?: UiNode | UiNode[] };
+
+export const setMargin = (path: string, margin: string, version: number, cards: MarginCardUi[]) =>
+  call("atomd.editor.setMargin", {
+    path, margin, version,
+    cards: cards.map(({ body, ...card }) => (body === undefined ? card : { ...card, spec: spec(body, undefined, 8) })),
+  });
 
 /** Events of margin `margin`'s cards: a card pressed (`action` `select`, `id` the card's), a button of
  * its head or an element of its body (`press`, `change`, `submit`, `id` the element's). Each names
@@ -595,7 +633,7 @@ export const onWillSave = (fn: (e: { seq: number; path: string; version: number 
   });
 
 /** A preview of a link: elements as a sidebar's, under a title. */
-export type LinkPreview = { title?: string; body: unknown[] };
+export type LinkPreview = { title?: string; body: UiNode | UiNode[] };
 
 /** Previews the links `contributes.linkPreview` matches, in the card hovering one shows. The handler gives
  * the preview, or nothing for none. */
@@ -605,7 +643,7 @@ export const onLinkPreview = (fn: (e: { href: string; path: string }) => LinkPre
     try {
       preview = await fn({ href: e.href, path: e.path });
     } finally {
-      call("atomd.link.preview", { seq: e.seq, title: preview?.title ?? null, body: preview?.body ?? null }).catch(() => {});
+      call("atomd.link.preview", { seq: e.seq, title: preview?.title ?? null, spec: preview ? spec(preview.body) : null }).catch(() => {});
     }
   });
 

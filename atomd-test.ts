@@ -1,8 +1,8 @@
 // An in-memory atomd for tests that open the plugin with nsh/test.
 import { Buffer } from "buffer";
 import type { App, HostOptions } from "nsh/test";
-import type { HostCalls, HostPosts, Metadata, NoteWithHash } from "./atomd-api";
-import type { CommandContext, SidebarContent, ViewEvent } from "./atomd";
+import type { HostCalls, HostPosts, Metadata, NoteWithHash, UiElement, UiSpec, ViewContent } from "./atomd-api";
+import type { CommandContext, ViewEvent } from "./atomd";
 
 type Calls = {
   [K in keyof HostCalls]: (data: HostCalls[K]["data"]) => HostCalls[K]["result"];
@@ -151,7 +151,7 @@ export function fakeAtomd(files: Record<string, string> = {}, options: FakeOptio
 
   return {
     host, notes, metadata, renders, notices,
-    sidebar: () => renders.filter((render) => render.view === "sidebar").at(-1)?.content as SidebarContent | undefined,
+    sidebar: () => renders.filter((render) => render.view === "sidebar").at(-1)?.content as ViewContent | undefined,
     noteChanged: async (app: App, path: string | null) => {
       const note = path === null ? null : read(path);
       open = path;
@@ -161,4 +161,28 @@ export function fakeAtomd(files: Record<string, string> = {}, options: FakeOptio
       app.host.send("atomd.command", { id, context }),
     viewEvent: (app: App, event: ViewEvent) => app.host.send("atomd.view.event", event),
   };
+}
+
+/** A spec's element `id`, with its props. */
+export const uiElement = (spec: UiSpec | undefined, id: string): UiElement | undefined => spec?.elements[id];
+
+/** The texts a spec shows (its Texts', Buttons' labels…), in tree order from `id` (its root). */
+export function uiTexts(spec: UiSpec | undefined, id = spec?.root): string[] {
+  const el = spec && id !== undefined ? spec.elements[id] : undefined;
+  if (!el) return [];
+  const props = (el.props ?? {}) as Record<string, unknown>;
+  const own = ["text", "label", "title"].map((k) => props[k]).filter((v): v is string => typeof v === "string");
+  return [...own, ...(el.children ?? []).flatMap((c) => uiTexts(spec, c))];
+}
+
+/** The first element of a spec of `type` (in tree order), if one. */
+export function uiFind(spec: UiSpec | undefined, type: UiElement["type"], id = spec?.root): UiElement | undefined {
+  const el = spec && id !== undefined ? spec.elements[id] : undefined;
+  if (!el) return undefined;
+  if (el.type === type) return el;
+  for (const c of el.children ?? []) {
+    const found = uiFind(spec, type, c);
+    if (found) return found;
+  }
+  return undefined;
 }
