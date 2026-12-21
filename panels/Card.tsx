@@ -1,3 +1,4 @@
+/** @jsxImportSource nsh */
 // The meeting's card: the meeting in parts, each a row. Left, what was
 // said in it; right, beside those very lines, the model's card for it:
 // its topic, what was said, what the user could say and the points. Older
@@ -12,8 +13,8 @@ import { computed, effect, mount, Scroll, signal, Text, View, windowSize } from 
 
 import type { JSX } from "nsh/jsx-runtime";
 
-import { onAppChanged, onPluginMessage, panelParams, postToPlugin, t } from "../atomd";
-import { Button, Empty, uiText } from "../atomd-ui";
+import { t, app, panel } from "../atomd";
+import { Button, Empty, uiText } from "../atomd/panel";
 import { type Ask, clock, head as blankHead, type Head, type Line, type Part, type Show } from "../src/protocol";
 
 // `<Each of key>`: the renderer's keyed rows (a global, as `If`).
@@ -23,8 +24,8 @@ declare const Each: <T>(props: {
   children: (item: () => T, index: () => number) => JSX.Element;
 }) => JSX.Element;
 
-const locale = signal(panelParams.locale);
-onAppChanged((app) => locale.set(app.locale));
+const locale = signal(panel.params.locale);
+app.onChanged((state) => locale.set(state.locale));
 
 const head = signal<Head>(blankHead());
 const parts = signal<Part[]>([]);
@@ -34,7 +35,7 @@ const partial = signal("");
 /** Cards the user opened or folded, by part. */
 const folded = signal<Record<number, boolean>>({});
 
-onPluginMessage<Show>((m) => {
+panel.onPluginMessage<Show>((m) => {
   if (!m || typeof m !== "object") return;
   switch (m.kind) {
     case "all":
@@ -59,7 +60,7 @@ onPluginMessage<Show>((m) => {
     }
   }
 });
-const ask = (a: Ask) => postToPlugin(a);
+const ask = (a: Ask) => panel.post(a);
 ask({ ask: "card" });
 
 const say = (key: string, vars?: Record<string, string | number>) => {
@@ -108,7 +109,7 @@ function Bar() {
               <Button label={h.state === "paused" ? say("card.resume") : say("card.pause")} variant="ghost" testID="meeting-pause"
                 onPress={() => ask({ do: h.state === "paused" ? "resume" : "pause" })} />
             ) : null}
-            {on ? <Button label={say("card.stop")} variant="pill" testID="meeting-stop" onPress={() => ask({ do: "stop" })} /> : null}
+            {on ? <Button label={say("card.stop")} variant="danger" testID="meeting-stop" onPress={() => ask({ do: "stop" })} /> : null}
             {h.state === "idle" ? <Button label={say("card.start")} variant="primary" onPress={() => ask({ do: "start" })} /> : null}
           </View>
         );
@@ -302,7 +303,7 @@ function Meeting() {
 function Idle() {
   return (
     <View class="flex-1 bg-background">
-      {() => <Empty title={say("card.idle")} hint={head().error ?? say("card.idleHint")} />}
+      {() => <Empty title={say("card.idle")} text={head().error ?? say("card.idleHint")} />}
       <View class="items-center pb-6">
         {() => <Button label={say("card.start")} variant="primary" testID="meeting-start" onPress={() => ask({ do: "start" })} />}
       </View>

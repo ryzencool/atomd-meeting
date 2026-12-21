@@ -5,25 +5,10 @@
 // summary, the points being discussed and what the user could say. At the
 // end the note gets the summary, the decisions and the audio.
 import {
-  call,
-  chatStream,
-  confirm,
-  createNote,
-  getSettings,
-  notify,
-  onCommand,
-  onPanelMessage,
-  onSettingsChanged,
-  openNote,
-  postToPanels,
-  process as editNote,
-  record,
-  t,
-  audioApps,
-  onAudioChanged,
-  type Recording,
+  call, t, type Recording, ai, dialog, vault, settings, toast, commands, panel, workspace,
+  recording, audio,
 } from "./atomd";
-import "./atomd-assets";
+import "./atomd/assets";
 import { messages, needsSetup, parse } from "./src/assist";
 import { Calls, listed } from "./src/calls";
 import { type Ask, clock, type Head, head as blankHead, type Line, type Part, PARTS_MAX, type PartTake, type Show } from "./src/protocol";
@@ -31,12 +16,12 @@ import { type Ask, clock, type Head, head as blankHead, type Line, type Part, PA
 type Settings = { ask: boolean; ignore: string; source: "both" | "system" | "mic"; model: string; every: number; folder: string };
 const DEFAULTS: Settings = { ask: true, ignore: "", source: "both", model: "", every: 60, folder: "Meetings" };
 
-let settings = DEFAULTS;
+let prefs = DEFAULTS;
 const load = async () => {
-  settings = { ...DEFAULTS, ...(await getSettings<Partial<Settings>>().catch(() => ({}))) };
+  prefs = { ...DEFAULTS, ...(await settings.get<Partial<Settings>>().catch(() => ({}))) };
 };
 // A model chosen anew may work: try it at the next tick.
-onSettingsChanged(() => void load().then(() => setHead({ setup: false })));
+settings.onChanged(() => void load().then(() => setHead({ setup: false })));
 
 // ------------------------------------------------------------ the card
 
@@ -49,7 +34,7 @@ let elapsedMs = 0;
 let partial = "";
 let nextPart = 0;
 
-const post = (m: Show) => postToPanels(m, { view: "card" });
+const post = (m: Show) => panel.post(m, { view: "card" });
 function setHead(change: Partial<Head>) {
   const next = { ...head, ...change };
   if (JSON.stringify(next) === JSON.stringify(head)) return;
@@ -63,10 +48,10 @@ const showAll = () => post({ kind: "all", head, parts, open, elapsedMs, partial 
 
 /** The card, in a window of its own above the meeting when atomd may. */
 async function openCard(onTop: boolean) {
-  const { leaf } = (await call("atomd.workspace.openView", { view: "card", focus: !onTop })) as { leaf: string };
+  const { leaf } = (await call("atomd.view.open", { view: "card", focus: !onTop })) as { leaf: string };
   if (!onTop) return;
   // No window of its own here (a phone, the web) or the user said no: the tab will do.
-  await call("atomd.workspace.popOut", { leaf, onTop: true }).catch(() => {});
+  await call("atomd.view.popOut", { leaf, onTop: true }).catch(() => {});
 }
 
 // ------------------------------------------------------------ the meeting
@@ -112,7 +97,7 @@ async function start(app?: string) {
   await load();
   const at = now();
   stamp = at.file;
-  const folder = settings.folder.replace(/^\/+|\/+$/g, "") || "Meetings";
+  const folder = prefs.folder.replace(/^\/+|\/+$/g, "") || "Meetings";
   const path = `${folder}/${at.date} ${at.time} ${t("note.title")}.md`;
   unwritten = [];
   written = 0;
@@ -127,9 +112,9 @@ async function start(app?: string) {
   showAll();
   try {
     const from = app ? ` · ${app}` : "";
-    await createNote(path, `# ${t("note.title")} ${at.date} ${at.time.replace("-", ":")}${from}\n\n## ${t("note.summary")}\n\n## ${t("note.transcript")}\n\n`);
+    await vault.create(path, { text: `# ${t("note.title")} ${at.date} ${at.time.replace("-", ":")}${from}\n\n## ${t("note.summary")}\n\n## ${t("note.transcript")}\n\n` });
     void openCard(true).catch(() => {});
-    rec = await record({ source: settings.source });
+    rec = await recording.start({ source: prefs.source });
   } catch (e) {
     rec = null;
     setHead({ state: "idle", error: String((e as Error).message ?? e) });
@@ -173,7 +158,7 @@ async function flush() {
   if (!path || !unwritten.length) return;
   const lines = unwritten.splice(0);
   try {
-    await editNote(path, (md) => {
+    await vault.process(path, (md) => {
       const body = md.replace(/\s*$/, "");
       // Under the heading a blank line; after the last line heard, none.
       const joined = body.split("\n").pop()!.startsWith("- `") ? "\n" : "\n\n";
@@ -199,7 +184,7 @@ const said = (lines: Line[]) => lines.map((l) => l.text).join("\n");
 function due(now: number) {
   const n = said(open).length;
   if (!n || reading || head.setup) return false;
-  const every = Math.max(10, settings.every) * 1000;
+  const every = Math.max(10, prefs.every) * 1000;
   if (!summary) return n >= FIRST_CHARS || now - looked >= Math.min(every, 20_000);
   return n >= MANY_CHARS || now - looked >= every;
 }
@@ -220,11 +205,11 @@ async function think(final: boolean) {
   putPart(part);
   let text = "";
   try {
-    const stream = await chatStream(messages(t("ai.language"), summary, said(lines), final), (piece) => {
+    const stream = await ai.chatStream(messages(t("ai.language"), summary, said(lines), final), (piece) => {
       text += piece;
       part.take = parse(text, false);
       putPart(part);
-    }, { model: settings.model || undefined, temperature: 0.3, maxTokens: 1200 });
+    }, { model: prefs.model || undefined, temperature: 0.3, maxTokens: 1200 });
     const take = parse((await stream.done).text);
     if (!take) throw new Error(t("error.answer"));
     part.take = take;
@@ -248,11 +233,11 @@ async function think(final: boolean) {
 async function stop() {
   if (!rec || head.state === "ending" || head.state === "idle") return;
   setHead({ state: "ending" });
-  let audio: string | null = null;
+  let audioPath: string | null = null;
   let error: string | null = null;
   try {
     const done = await rec.stop({ to: `recordings/${stamp}.m4a` });
-    audio = done.audio?.path ?? null;
+    audioPath = done.audio?.path ?? null;
     // Whatever the last events didn't bring.
     for (const s of done.segments.slice(written + unwritten.length)) {
       if (s.text.trim()) heardLine(s.text.trim(), s.endMs);
@@ -260,11 +245,11 @@ async function stop() {
   } catch (e) {
     error = String((e as Error).message ?? e);
   }
-  await finish(audio, error);
+  await finish(audioPath, error);
 }
 
 /** The meeting is over: the rest into the note, its summary at the top, the audio under it. */
-async function finish(audio: string | null, error: string | null) {
+async function finish(audioPath: string | null, error: string | null) {
   rec = null;
   partial = "";
   setHead({ state: "ending" });
@@ -278,8 +263,8 @@ async function finish(audio: string | null, error: string | null) {
   const path = head.note;
   if (path) {
     let embed = "";
-    if (audio) {
-      const saved = await call("atomd.attachments.save", { note: path, name: `${stamp}.m4a`, from: audio }).catch(() => null);
+    if (audioPath) {
+      const saved = await call("atomd.vault.attach", { to: path, name: `${stamp}.m4a`, from: audioPath }).catch(() => null);
       if (saved) embed = saved.markdown + "\n\n";
     }
     const last = ending ?? parts.findLast((p) => p.take)?.take ?? null;
@@ -292,8 +277,8 @@ async function finish(audio: string | null, error: string | null) {
       ending && next.length ? `### ${t("note.next")}\n\n${next.map((p) => "- " + p).join("\n")}\n\n` : "",
     ].join("");
     const heading = `## ${t("note.summary")}\n`;
-    await editNote(path, (md) => (md.includes(heading) ? md.replace(heading, heading + "\n" + top) : top + md)).catch(() => {});
-    notify(t("done", { note: path.split("/").pop()!.replace(/\.md$/, "") }));
+    await vault.process(path, (md) => (md.includes(heading) ? md.replace(heading, heading + "\n" + top) : top + md)).catch(() => {});
+    toast.show(t("done", { note: path.split("/").pop()!.replace(/\.md$/, "") }));
   }
   auto = false;
   setHead({ state: "idle", error: error ?? head.error });
@@ -301,7 +286,7 @@ async function finish(audio: string | null, error: string | null) {
 
 // ------------------------------------------------------------ noticing a call
 
-const calls = new Calls((app) => listed(settings.ignore, app));
+const calls = new Calls((app) => listed(prefs.ignore, app));
 /** The call ended: asked once whether to stop. */
 let askedOver = false;
 
@@ -309,15 +294,15 @@ async function look(now = Date.now()) {
   if (head.state === "recording" || head.state === "paused") {
     if (auto && !askedOver && calls.over(now)) {
       askedOver = true;
-      if (await confirm(t("over.title"), { message: t("over.message"), confirmLabel: t("over.stop") })) await stop();
+      if (await dialog.confirm(t("over.title"), { message: t("over.message"), confirmLabel: t("over.stop") })) await stop();
     }
     return;
   }
   const call = calls.started(now);
-  if (!call || !settings.ask || head.state !== "idle" || asking) return;
+  if (!call || !prefs.ask || head.state !== "idle" || asking) return;
   asking = true;
   try {
-    if (await confirm(t("ask.title", { app: call.name }), { message: t("ask.message"), confirmLabel: t("ask.start") })) {
+    if (await dialog.confirm(t("ask.title", { app: call.name }), { message: t("ask.message"), confirmLabel: t("ask.start") })) {
       auto = true;
       await start(call.name);
     } else {
@@ -328,19 +313,19 @@ async function look(now = Date.now()) {
   }
 }
 
-onAudioChanged((apps) => {
+audio.onChanged((apps) => {
   calls.see(apps, Date.now());
   void look();
 });
 void load().then(async () => {
-  calls.see(await audioApps().catch(() => []), Date.now());
+  calls.see(await audio.listApps().catch(() => []), Date.now());
   // Time passing makes a call long enough, or over.
   setInterval(() => void look(), 2_000);
 });
 
 // ------------------------------------------------------------ the user
 
-onPanelMessage<Ask>(({ data }) => {
+panel.onMessage<Ask>(({ data }) => {
   if (!data || typeof data !== "object") return;
   if ("ask" in data) return void showAll();
   switch (data.do) {
@@ -351,11 +336,11 @@ onPanelMessage<Ask>(({ data }) => {
     case "refresh":
       setHead({ setup: false });
       return void think(false);
-    case "note": if (head.note) void openNote(head.note); return;
+    case "note": if (head.note) void workspace.openFile(head.note); return;
   }
 });
 
-onCommand((id) => {
+commands.onInvoked((id) => {
   if (id === "meeting.start") void start();
   else if (id === "meeting.stop") void stop();
   else if (id === "meeting.open-card") void openCard(head.state !== "idle");

@@ -3,7 +3,7 @@
 // on a call, whatever the app. The call is over once no app it watched
 // has taken input for OVER_MS (a muted call keeps its microphone open).
 
-import type { AudioApp } from "../atomd-api";
+import type { AudioApp } from "../atomd/api";
 
 export const CALL_MS = 10_000;
 export const OVER_MS = 30_000;

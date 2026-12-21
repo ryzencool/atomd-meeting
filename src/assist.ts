@@ -5,14 +5,14 @@
 // it writes. What it is sent stays bounded however long the meeting: the
 // summary, and at most the newest NEW_MAX characters of what is new.
 
-import type { ChatMessage } from "../atomd-api";
+import type { ChatMessage } from "../atomd/api";
 import type { PartTake } from "./protocol";
 
 export const NEW_MAX = 12_000;
 
 export const empty = (): PartTake => ({ topic: "", gist: "", points: [], suggestions: [], summary: "" });
 
-export function messages(language: string, summary: string, heard: string, final: boolean): ChatMessage[] {
+export function messages(language: string, summary: string, heard: string, final: boolean): (ChatMessage & { content: string })[] {
   const fresh = heard.length > NEW_MAX ? "…" + heard.slice(-NEW_MAX) : heard;
   const system = [
     "You assist the user live in a meeting they are in, from its transcript (speech recognition: expect errors and homophones; speakers are not marked).",

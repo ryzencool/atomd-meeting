@@ -2,21 +2,33 @@
   "build": 1,
   "capabilities": {
     "host": [
-      "atomd.voice.record.*",
       "atomd.ai.*",
-      "atomd.audio.apps",
+      "atomd.ai.cancel",
+      "atomd.ai.chat",
+      "atomd.audio.listApps",
+      "atomd.dialog.confirm",
+      "atomd.panel.post",
+      "atomd.recording.cancel",
+      "atomd.recording.pause",
+      "atomd.recording.resume",
+      "atomd.recording.start",
+      "atomd.recording.stop",
+      "atomd.settings.get",
+      "atomd.toast.show",
+      "atomd.ui.*",
+      "atomd.vault.attach",
       "atomd.vault.create",
       "atomd.vault.read",
-      "atomd.vault.modify",
-      "atomd.attachments.save",
-      "atomd.workspace.open",
-      "atomd.ui.*",
-      "atomd.panel.post"
+      "atomd.vault.write",
+      "atomd.view.open",
+      "atomd.view.popOut",
+      "atomd.view.render",
+      "atomd.workspace.openFile"
     ]
   },
   "entry": "App.tsx",
   "id": "dev.atomd.plugin.meeting",
   "name": "meeting",
-  "theme": "atomd-theme.json",
+  "theme": "atomd/theme.json",
   "version": "0.1.0"
 }

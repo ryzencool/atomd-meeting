@@ -1,9 +1,9 @@
 {
-  "$schema": "./manifest.schema.json",
+  "$schema": "./atomd/manifest.schema.json",
   "activation": [
     "onStartup"
   ],
-  "api": 1,
+  "api": 2,
   "author": "atomd",
   "authorUrl": "https://github.com/atomd-app",
   "contributes": {
@@ -100,10 +100,15 @@
   },
   "description": "%plugin.description%",
   "id": "meeting",
-  "minApi": "1.52",
   "name": "%plugin.name%",
   "platforms": [
     "desktop"
   ],
-  "version": "0.1.0"
+  "version": "0.1.0",
+  "grants": {
+    "host": [
+      "atomd.ai.*",
+      "atomd.ui.*"
+    ]
+  }
 }
