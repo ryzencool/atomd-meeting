@@ -23,7 +23,7 @@ part, what it was about and what you could say next. [简体中文](README.zh-CN
   and the note get the whole meeting: its summary, the decisions and
   action items, the follow-ups, and the audio.
 
-It tells calls from `atomd.audio.listApps` (atomd 1.51 API, macOS 14+).
+It tells calls from `atomd.audio.listApps` (macOS 14+).
 Elsewhere, start it yourself.
 
 Not yet: who spoke; the card over a full-screen meeting on macOS.
