@@ -166,34 +166,33 @@ list: `toolbarLayouts[].phone`, and the user's in the `toolbar` setting's
 
 #### Phone navigation bar
 
-The bar floating at the foot of the phone's home (and of the lists it
-leads to) is a layout too: `toolbarLayouts[].nav`, and the user's in the
+The bar floating at the foot of the phone's pages is a layout too: `toolbarLayouts[].nav`, and the user's in the
 `toolbar` setting's `nav`, either a bar of its own or the key of the
 preset it follows (`"atomd/daily"`, `"<plugin id>/<layout id>"`).
 
 ```json
 "nav": {
-  "leading": ["atomd.home", "atomd.daily", "atomd.menu"],
+  "leading": ["atomd.tabs", "atomd.daily", "atomd.search"],
   "trailing": ["graph", "atomd.newNote"]
 }
 ```
 
 - `leading`: 1 to 3 keys in a capsule at the start; `trailing`: up to 2
-  in a capsule at the end, the last on a filled disc (the main action).
-  `atomd.menu` (the ☰ sheet, where the ribbon, Settings and the rest
-  are) must be on it; a key is there once.
-- A key names an action: atomd's, `atomd.home`, `menu`, `newNote`,
+  in a capsule at the end, the last on a filled disc (the main action); a
+  key is there once. `atomd.newNote` last at the end is ＋, a menu of what
+  can be made.
+- A key names an action: atomd's, `atomd.tabs` (every tab),
+  `menu` (a sheet with the ribbon, Settings and the rest), `newNote`,
   `search`, `commands`, `chat` (a new chat with AI), `allNotes`, `tags`,
   `newFolder`, `settings`, `sync`, and the core plugins' ribbon buttons
   `daily`, `unique`, `random`; or a ribbon button
   (`contributes.ribbon`), its own by its short id, another plugin's as
   `<plugin>.<ribbon id>`. A key whose action is not there (its plugin
   off, sync not set up) is left out until it is.
-- The same actions fill the ☰ sheet: what a plugin puts in its ribbon,
+- The same actions fill the menu's sheet: what a plugin puts in its ribbon,
   the user can put on the bar. Settings → Toolbar → **Navigation bar**
   picks a layout (atomd's: default, Daily note, Simple; the plugins'),
   moves keys, removes them and adds any action to either side.
-- atomd's own bar: `["atomd.home", "atomd.search", "atomd.menu"]`,
-  `["atomd.chat", "atomd.newNote"]`. A note's page keeps its own bar
-  (Related, search, ☰; AI). No plugin puts a key on a bar by itself:
+- atomd's own bar: `["atomd.tabs", "atomd.search"]`,
+  `["atomd.newNote"]`, the same on every page. No plugin puts a key on a bar by itself:
   the user does.

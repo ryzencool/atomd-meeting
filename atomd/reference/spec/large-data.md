@@ -28,8 +28,10 @@ if (picked) {
 }
 ```
 
-A dialog waits for the user, so call `data.pick` with `{timeout: 0}`
-(Dialogs, below).
+A dialog waits for the user, and a download, an archive or a big copy may
+take minutes, so call them with `{timeout: 0}`; the SDK's `data.download`,
+`data.unzip`, `data.pick` and `vault.attach` do.
+
 - `atomd.db.*` keep SQLite databases there, `<dataDir>/<db>.sqlite`. SQL's
   `readfile(path)` reads a file of the folder, so a JSON file becomes a
   table without passing through JS:
@@ -43,6 +45,13 @@ A dialog waits for the user, so call `data.pick` with `{timeout: 0}`
   `storage.*`'s `vault` scope; a plugin builds them again on each device.
   `readfile` still reads the plugin's folder. The default, `device`, is
   the one database of every vault.
+
+A plugin's code may run 500 ms without a break; work over many items
+(an import) gives the engine a turn now and then. The SDK's
+`inTurns(items, fn)` does, every 100 ms. Its `markdown(properties, body)`
+writes a new file's front matter as YAML; `vault.setFrontmatter` changes
+an existing file's. A query answers `ready: false` until atomd's first
+index of the vault is complete; `vault.whenIndexed()` waits for it.
 
 #### Vectors
 

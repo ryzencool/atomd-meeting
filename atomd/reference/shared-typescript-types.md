@@ -811,6 +811,10 @@ export interface HostCalls {
    * @since API 2.0
    */
   "atomd.vault.edit": { data: { path: string; edits: Edit[]; ifHash?: string }; result: { path: string; size: number; hash: string } };
+  /** Edits any file.
+   * @since API 2.5
+   */
+  "atomd.vault.append": { data: { path: string; text: string; ifHash?: string }; result: { path: string; size: number; hash: string } };
   /** Renames files and folders.
    * @since API 2.0
    */
@@ -1062,7 +1066,7 @@ export interface HostCalls {
   /** Opens its tabs in windows of their own, kept on top when you allow it.
    * @since API 2.0
    */
-  "atomd.view.popOut": { data: { leaf: string; onTop?: boolean }; result: null };
+  "atomd.view.popOut": { data: { leaf: string; onTop?: boolean; size?: { width: number; height: number } }; result: null };
   /** Moves its tabs between the main area and the docks.
    * @since API 2.0
    */

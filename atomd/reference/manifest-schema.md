@@ -46,10 +46,10 @@
     },
     "minApi": {
       "type": "string",
-      "description": "Minimum plugin API level as 1.N. The form 1.N.0 is also accepted. The atomd app version is set independently with minAtomdVersion.",
-      "pattern": "^1[.][0-9]+([.]0)?$",
+      "description": "Minimum plugin API level as 2.N. The form 2.N.0 is also accepted. The atomd app version is set independently with minAtomdVersion.",
+      "pattern": "^2[.][0-9]+([.]0)?$",
       "examples": [
-        "1.26"
+        "2.5"
       ]
     },
     "icon": {
@@ -540,7 +540,7 @@
           "type": "string"
         },
         "context": {
-          "description": "`app` (default): anywhere in the window, unless the focused control\nuses the key. `editor`: in the note editor, while the command's\n`when` holds; else the key goes on to the editor (Tab indents).",
+          "description": "`app` (default): anywhere in the window, unless the focused control\nuses the key. `editor`: in the note editor, while the command's\n`when` holds; else the key goes on to the editor (Tab indents).\n`system`: whichever app has the keyboard (desktop).",
           "anyOf": [
             {
               "$ref": "#/$defs/KeyContext"
@@ -561,7 +561,8 @@
       "type": "string",
       "enum": [
         "app",
-        "editor"
+        "editor",
+        "system"
       ]
     },
     "SettingSpec": {
@@ -1486,7 +1487,7 @@
       ]
     },
     "NavLayout": {
-      "description": "The phone's navigation bar on home and the lists it leads to\n(`docs/plugins.md`, Phone navigation bar): a capsule of up to three\nplaces at the start, and up to two at the end, the last of them on a\nfilled disc. A key names one of atomd's actions ([`NAV_ACTIONS`],\n`atomd.home`) or a ribbon button (`<plugin>.<ribbon id>`). The user's\nis setting `toolbar`, key `nav`; a plugin gives presets as a toolbar\nlayout's `nav`.",
+      "description": "The phone's navigation bar\n(`docs/plugins.md`, Phone navigation bar): a capsule of up to three\nplaces at the start, and up to two at the end, the last of them on a\nfilled disc. A key names one of atomd's actions ([`NAV_ACTIONS`],\n`atomd.search`) or a ribbon button (`<plugin>.<ribbon id>`). The user's\nis setting `toolbar`, key `nav`; a plugin gives presets as a toolbar\nlayout's `nav`.",
       "type": "object",
       "properties": {
         "leading": {
@@ -1657,7 +1658,7 @@
           "default": []
         },
         "role": {
-          "description": "What focusing its tab means (1.32.0): `document`, it becomes the\nworkspace's current document (`atomd.workspace.getContext`); or\n`companion`, it reads the context and leaves it as it was (chats,\npanels about the open note). By default `document` for a view with\n`extensions`, else `companion`. Or `home` (1.34.0): the vault's\nhome page, a pinned tab the ribbon's top button opens; one tab\n(a singleton), in the main area, opening no files.",
+          "description": "What focusing its tab means (1.32.0): `document`, it becomes the\nworkspace's current document (`atomd.workspace.getContext`); or\n`companion`, it reads the context and leaves it as it was (chats,\npanels about the open note). By default `document` for a view with\n`extensions`, else `companion`. Or `home` (1.34.0): the vault's\nhome page, which a button of the ribbon opens; one tab\n(a singleton), in the main area, opening no files.",
           "type": [
             "string",
             "null"

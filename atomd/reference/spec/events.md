@@ -60,7 +60,7 @@
 | `atomd.agent.hook` | `{seq, chat, hook, data}` | atomd's agent waits for this plugin: run a tool (`hook: "tool"`), a `/` command (`"command"`) or a hook it declared. Answer with `atomd.agent.hook`. The plugin is started first if it waits |
 | `atomd.agent.hookCancelled` | `{seq}` | atomd stopped waiting for hook `seq` (the run stopped, or it took too long): its answer is not read |
 | `atomd.agent.progress` | `{chat, event, data}` | a moment of atomd's agent's work it declared in `agentHooks` (`agent_start`, `turn_end`, `tool_execution_end`…), not answered |
-| `atomd.pins.changed` | `{enabled, pins}` | the pins changed (pinned, unpinned, reordered, Pinned turned on or off), as `atomd.pins.list` answers, if the plugin may call it |
+| `atomd.pins.changed` | `{enabled, pins}` | the pins changed (pinned, unpinned, reordered, Bookmarks turned on or off), as `atomd.pins.list` answers, if the plugin may call it |
 | `atomd.workspace.selectedFilesChanged` | `{source, paths}` | the files the user has selected changed (in the sidebar: a row pressed, ⌘- or ⇧-pressed, cleared), vault-relative and sorted, 1000 at most, if the plugin may call `atomd.workspace.getContext`. A list of notes follows the folder picked; an AI chat or a batch action takes what is selected |
 | `atomd.review.changed` | `{path, pending, accepted, rejected}` | a note's changes waiting for review changed (proposed, accepted, rejected), if it may call `atomd.review.list`; `accepted`, `rejected`: what the user (or a plugin) settled, each `{id, source, reason?, old, new}` |
 

@@ -45,6 +45,13 @@ needs with its tab (`atomd.view.setState`), and reads it back as
 `host.params.state`. `host.params` includes the runtime parameters below and the panel's `view`, `leaf` and
 `state`.
 
+**Call atomd from the panel.** What a panel shows it reads itself
+(`vault.queryFiles`, `storage.get`, `ai.chatStream` …), and hears the news
+it follows (`vault.changed` …): no background is needed for it, and none
+relays it. The background is for what must go on while no panel shows (a
+sync, an import, a recording) and what several panels share; a panel asks
+it with `connect` (below).
+
 **Talking to the plugin.** A plugin with panels gets, without declaring
 it:
 
@@ -65,19 +72,11 @@ or after 120 s), and loads again when the plugin calls `api.changed()`
 (`resource(() => bg.counts(), { reloadOn: [bg.changed] })`). The posts
 stay for a stream (a reply written as it comes).
 
-Panels show on macOS, Windows and iOS; on Android and Linux the view
-says it can't show yet. `platforms` says where a plugin runs, not where
-its panels draw: on Android (in `mobile`) and Linux (in `desktop`) it
-runs, with its commands, settings and views of elements, and only its
-panels are left blank. A plugin that must work there gives that device
-another way in (its files, a command, a view of elements) or names the
-platforms it supports (`platforms`, above). On a
-phone a `role: "home"` view is the screen the app opens on: the whole
-width, over the navigation bar, the notes it opens sliding in over it.
-With none on, the phone shows atomd's own home, the vault as cards
-(`crates/atomd-app/src/home.rs`, native); a plugin's home replaces it, and
-`plugins/home` is the same page as a plugin, a starting point for one's
-own.
+Panels show on macOS, Windows, Linux, iOS and Android. On a
+phone a `role: "home"` view is a page of a tab like any other, opened from
+the menu or a key of the bar, the whole width; a note it opens takes its
+place in the tab, or opens in another when the tab is pinned.
+`plugins/home` is one, a starting point for one's own.
 
 **The tab's bar is atomd's.** A panel in a tab draws no copy of the
 tab's bar (its title, path and actions); what moves inside the page, as

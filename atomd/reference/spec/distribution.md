@@ -23,6 +23,7 @@ files. Every package is verified whichever source served it.
 | `<registry>/plugins.json` | `[{id, name, author, description, repo}]`, in Settings → Plugins → Browse community plugins |
 | `<registry>/revocations.json` | an NSH revocation list signed by the root (`nsh revoke`) |
 | `https://raw.githubusercontent.com/<repo>/HEAD/manifest.json` | the latest version |
+| `https://raw.githubusercontent.com/<repo>/HEAD/versions.json` | optional: `{"<version>": "<minAtomdVersion>"}` for each release (below, Install) |
 | `https://github.com/<repo>/releases/download/<version>/manifest.json`, `…/plugin.nshpkg`, `…/components.nshpkg` | a release |
 | `<registry>/hosted/<id>/…` | a hosted plugin's source, README and icon |
 | `https://github.com/<registry repo>/releases/download/<id>@<version>/manifest.json`, `…/plugin.nshpkg`, `…/components.nshpkg` | a hosted plugin's release |
@@ -45,13 +46,20 @@ hosted entries skip them.
   by a package of the same signer, so a registry or mirror that lists it the
   other way can't switch it. The registry keeps one id hosted or
   independent, never both.
-- **Install**: atomd reads the latest manifest (refusing one that needs a
-  newer atomd), downloads the release's files, verifies the package,
+- **Install**: atomd reads the latest manifest. When it doesn't run here (a
+  newer atomd, a newer plugin API), atomd looks in `versions.json` beside
+  it for the newest older release that does: up to 3 listed for this atomd,
+  newest first, each decided by its own release's manifest. That one is
+  installed and offered as the update; with none, the latest's reason is
+  shown. `atomd plugin build` adds the manifest's version to the project's
+  `versions.json` (its `minAtomdVersion`, else empty); commit it with the
+  version. Then atomd downloads the release's files, verifies the package,
   its ids, version and signer, then moves the folder into
   `<data>/atomd/plugins/<id>/` whole. It starts off. A manifest with a
   `components` part brings `components.nshpkg` as well, verified the same
   way for its own id and the plugin's version and signed by the same key;
-  atomd then writes it where NSH loads extensions from and says the blocks
+  atomd then writes it where NSH loads extensions from and takes it up at
+  once (an update replaces the part running); where it can't, the blocks
   come at the next launch (`docs/plugin-components.md` 6). On a phone,
   where NSH has no extension packages, it is neither downloaded nor
   installed.

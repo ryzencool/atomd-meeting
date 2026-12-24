@@ -21,6 +21,8 @@ list, and as plugins are installed, turned on or off and removed here:
   left out here and stays on the list; so is one whose install failed, until
   atomd starts again. One that won't turn on here isn't taken for this device
   turning it off.
+- One made for an older plugin API, waiting for an update, counts as
+  installed: atomd's own update removes no plugin from the list.
 - A plugin in a folder of its own (Developer mode, the vault's
   `.atomd/plugins`) is never listed, and never replaced by the registry's.
 - A device keeps its own plugins with Sync → Sync plugins off (the key goes in

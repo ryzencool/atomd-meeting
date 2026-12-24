@@ -1,11 +1,11 @@
-// Typed helpers for atomd's plugin API 2 (https://app.dinoai.fun/docs/atomd/dev/reference/host-api/).
+// Typed helpers for atomd's plugin API 2 (https://atomd.dinoai.fun/docs/dev/reference/host-api/).
 // atomd generates the atomd/ folder; `atomd plugin sync` rewrites it.
 import { platform } from "nsh";
 import { host } from "./host";
 import { locale, view as drawView, settings as drawSettings, modal as showModal, type Reload } from "./ui";
 export * from "./ui";
 export * from "./elements";
-import type { Edit, FileBody, VaultOp, FilesQuery, FileRow, FileBlock, HostCalls, HostParams, HostPosts, IconName, Page, TaskRow, VaultChange, UiAction, UiElement, UiProps, UiSpec, ViewContent, PickItem, SetTask, TaskChanged, Notify, ScheduleSet, ScheduleDue, TasksQuery, RowsQuery, MarginCard, ViewHeader, FileHeader, CanvasOp, Transcript, TranscriptSegment, VoiceEnded, RecordSource, Recorded, RecordedAudio, RecordStatus, AiModel, ChatMessage, ChatReply, AudioApp, AgentHooks, AgentEvents, AgentToolResult, AgentToolInfo, AgentStreamPiece, AgentEntry, AgentModelInfo, MentionItem, MentionContent } from "./api";
+import type { Edit, FileBody, VaultOp, FilesQuery, FileRow, FileBlock, HostCalls, HostParams, HostPosts, IconName, Page, TaskRow, VaultChange, UiAction, UiElement, UiProps, UiSpec, ViewContent, PickItem, SetTask, TaskChanged, Notify, ScheduleSet, ScheduleDue, TasksQuery, RowsQuery, MarginCard, ViewHeader, FileHeader, CanvasOp, Transcript, TranscriptSegment, VoiceEnded, RecordSource, Recorded, RecordedAudio, RecordStatus, AiModel, ChatMessage, ChatReply, AudioApp, AgentHooks, AgentEvents, AgentToolResult, AgentToolInfo, AgentStreamPiece, AgentEntry, AgentModelInfo, MentionItem, MentionContent, StorageScope } from "./api";
 export type { CommandInfo, Edit, FileHeader, LookValue, HostParams, IconName, UiAction, UiElement, UiExpr, UiProps, UiSpec, ViewContent, Metadata, FileBlocks, FileBlock, OpenDocument, FileContent, FileBody, VaultOp, VaultOpResult, FileStat, LinksPage, Condition, FileField, TaskField, Sort, FileCount, FilesQuery, TasksQuery, Page, FileRow, TaskRow, TableRow, TableField, TableRows, RowsQuery, VaultChange, PickItem, SetTask, TaskChanged, Notify, ScheduleSet, Schedule, ScheduleDue, PreviewBlock, SelectedFiles, Transcript, TranscriptSegment, VoiceEnded, VoiceModel, RecordSource, Recorded, RecordedAudio, RecordStatus, AiModel, ChatMessage, ChatReply, AudioApp, AgentHooks, AgentEvents, AgentMessage, AgentToolResult, AgentToolInfo, AgentStreamPiece, AgentEntry, AgentModelInfo, MentionItem, MentionContent } from "./api";
 
 /** Calls an API and reads its result. */
@@ -152,6 +152,10 @@ const batchFiles = (ops: VaultOp[]) => call("atomd.vault.batch", { ops });
  * file, as one undo step when it's open. Needs `atomd.vault.edit`. */
 const editFile = (path: string, edits: Edit[], ifHash?: string) =>
   call("atomd.vault.edit", ifHash ? { path, edits, ifHash } : { path, edits });
+
+/** Adds `text` at the end of a text file without reading it back: lines
+ * as they come, a log. Needs `atomd.vault.append` (API 2.5). */
+const appendFile = (path: string, text: string) => call("atomd.vault.append", { path, text });
 
 /** Rewrites a text file with `fn`, retrying a concurrent change up to three times. */
 async function process(path: string, fn: (text: string) => string): Promise<{ hash: string }> {
@@ -1161,17 +1165,153 @@ const agentModels = (chat?: string) =>
  * `chat`'s own when given (API 2.1), else the one new chats start with. Needs `atomd.agent.setModel`. */
 const setAgentModel = (model: string | null, chat?: string) => call("atomd.agent.setModel", { model, chat });
 
+// --- Its own data -----------------------------------------------------------
+
+type StorageOp = HostCalls["atomd.storage.batch"]["data"]["ops"][number];
+/** As many keys as one `storage.list` or `storage.batch` takes. */
+const STORAGE_PAGE = 1000;
+
+/** The value kept at `key`; null when none is. `scope: "vault"` reads what syncs with the vault. */
+const getStored = <T = unknown>(key: string, scope?: StorageScope) =>
+  call("atomd.storage.get", { key, scope }) as Promise<T | null>;
+
+/** Keeps `value` (JSON, 1 MB at most) at `key`. */
+const setStored = (key: string, value: unknown, scope?: StorageScope) => call("atomd.storage.set", { key, value, scope });
+
+/** Forgets `key`. */
+const deleteStored = (key: string, scope?: StorageScope) => call("atomd.storage.delete", { key, scope });
+
+/** Every key under `prefix`, in key order, with its value unless `values: false`, page after page. */
+async function* eachStored<T = unknown>(
+  prefix = "", options: { values?: boolean; scope?: StorageScope } = {},
+): AsyncGenerator<{ key: string; value: T }> {
+  const values = options.values ?? true;
+  let after: string | undefined;
+  do {
+    const page = await call("atomd.storage.list", { prefix, after, limit: STORAGE_PAGE, values, scope: options.scope });
+    for (const entry of page.entries) yield entry as { key: string; value: T };
+    after = page.next ?? undefined;
+  } while (after);
+}
+
+/** Sets and deletes many keys, as many calls as it takes; each call is all or nothing. */
+async function storeMany(ops: StorageOp[], scope?: StorageScope) {
+  for (let i = 0; i < ops.length; i += STORAGE_PAGE) {
+    await call("atomd.storage.batch", { ops: ops.slice(i, i + STORAGE_PAGE), scope });
+  }
+}
+
+/** How much it keeps, and how much it may. */
+const storageUsage = (scope?: StorageScope) => call("atomd.storage.usage", { scope });
+
+/** Hears of the keys of its `vault` data a sync changed. */
+const onStorageChanged = (fn: (change: { scope: "vault"; keys: string[] }) => void) =>
+  host.on<{ scope: "vault"; keys: string[] }>("atomd.storage.changed", fn);
+
+// --- Files of its own folder: they may take minutes, so nothing times out ----
+
+/** Downloads `url` into its folder at `to`. Needs `atomd.data.download` and `url`'s host in `network`. */
+const download = (url: string, to: string, options: { sha256?: string; headers?: Record<string, string> } = {}) =>
+  call("atomd.data.download", { url, to, ...options }, { timeout: 0 });
+
+/** Unpacks the zip `from` of its folder into `to`. Needs `atomd.data.unzip`. */
+const unzip = (from: string, to: string, include?: string[]) =>
+  call("atomd.data.unzip", { from, to, include }, { timeout: 0 });
+
+/** Copies the files the user picks into `to` of its folder; null when cancelled. Needs `atomd.data.pick`. */
+const pickFiles = (to: string, options: Omit<HostCalls["atomd.data.pick"]["data"], "to"> = {}) =>
+  call("atomd.data.pick", { to, ...options }, { timeout: 0 });
+
+/** Adds an attachment to note `to` (`data` base64, or `from` a file of its folder) and answers its link.
+ * Needs `atomd.vault.attach`. */
+const attach = (to: string, name: string, body: { data: string } | { from: string }, mime?: string) =>
+  call("atomd.vault.attach", { to, name, ...body, mime }, { timeout: 0 });
+
+/** Sets and removes properties in a Markdown file's front matter, the rest kept as written.
+ * Needs `atomd.vault.setFrontmatter`. */
+const setFrontmatter = (path: string, change: { set?: Record<string, unknown>; remove?: string[] }) =>
+  call("atomd.vault.setFrontmatter", { path, ...change });
+
+/** Whether atomd's index of the vault is complete, waiting up to `timeoutMs` for it: until then a query
+ * answers `ready: false` with what is indexed so far. Needs `atomd.vault.queryFiles`. */
+async function whenIndexed(timeoutMs = 60_000): Promise<boolean> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    if ((await call("atomd.vault.indexStatus", undefined)).ready) return true;
+    if (Date.now() >= until) return false;
+    await new Promise((done) => setTimeout(done, 500));
+  }
+}
+
+// --- Long work in turns -----------------------------------------------------
+
+/** How long a turn of `inTurns` runs before it lets the engine breathe. */
+const TURN_MS = 100;
+
+/** Runs `fn` on each item, letting the engine take other work every 100 ms: atomd stops a plugin
+ * whose code runs 500 ms without a break. */
+export async function inTurns<T>(items: Iterable<T> | AsyncIterable<T>, fn: (item: T) => unknown): Promise<void> {
+  let turn = Date.now();
+  for await (const item of items) {
+    await fn(item);
+    if (Date.now() - turn >= TURN_MS) {
+      await new Promise((done) => setTimeout(done, 0));
+      turn = Date.now();
+    }
+  }
+}
+
+// --- Front matter -------------------------------------------------------------
+
+const YAML_WORDS = /^(true|false|yes|no|on|off|null|~|y|n)$/i;
+const yamlKey = (key: string) => (/^[\p{L}\p{N}_-]+$/u.test(key) ? key : JSON.stringify(key));
+const yamlScalar = (value: unknown): string => {
+  if (value === null || value === undefined) return "null";
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value !== "string") return JSON.stringify(value);
+  const plain = /^[\p{L}\p{N}_./][\p{L}\p{N} _./()-]*$/u.test(value)
+    && !value.endsWith(" ") && !YAML_WORDS.test(value) && !/^[-+.\d]/.test(value);
+  return plain ? value : JSON.stringify(value);
+};
+
+/** A Markdown file's text: `properties` as YAML front matter, then `body`. Values are strings,
+ * numbers, booleans, null, dates, lists of these, or objects (written as JSON, which YAML reads). */
+export function markdown(properties: Record<string, unknown>, body = ""): string {
+  const lines = ["---"];
+  for (const [key, value] of Object.entries(properties)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      lines.push(value.length ? `${yamlKey(key)}:` : `${yamlKey(key)}: []`);
+      for (const item of value) lines.push(`  - ${yamlScalar(item)}`);
+    } else {
+      lines.push(`${yamlKey(key)}: ${yamlScalar(value)}`);
+    }
+  }
+  lines.push("---", "");
+  return lines.join("\n") + body;
+}
+
 // --- The API by area, as atomd's host names it (`atomd.<area>.<name>`) ------
 
 /** Files of the vault: read, write, query, and hear them change. */
 export const vault = {
-  read: readFile, create: createFile, write: writeFile, batch: batchFiles, edit: editFile, process, rename: renameFile, delete: deleteFile,
+  read: readFile, create: createFile, write: writeFile, batch: batchFiles, edit: editFile, append: appendFile, process, rename: renameFile, delete: deleteFile,
   readMetadata: getMetadata, readBlocks: getBlocks, eachBlock,
   queryFiles, queryMarkdown, eachFile, queryTasks, eachTask, queryLinks: getLinks,
-  setTask, setSection, relink,
+  setTask, setSection, relink, attach, setFrontmatter, whenIndexed,
   queryRows: rowsOf, addRow, updateRow, deleteRow, moveRow,
   onChanged: onVaultChanged, onTaskChanged, onAttached: onAttachment,
 };
+
+/** Data of its own, kept by key: on this device, or (`scope: "vault"`) synced with the vault. */
+export const storage = {
+  get: getStored, set: setStored, delete: deleteStored, list: eachStored, batch: storeMany,
+  usage: storageUsage, onChanged: onStorageChanged,
+};
+
+/** Files of its own folder, from the network, an archive or the user. */
+export const data = { download, unzip, pick: pickFiles };
 
 /** The document open in the editor. */
 export const editor = {

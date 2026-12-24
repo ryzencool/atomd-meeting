@@ -13,3 +13,4 @@ sees. Use `minAtomdVersion` when you also need a specific atomd app release.
 | API 2.2 | `editor.scrollTo`: scrolls the open note without moving the cursor (a preview that follows the note, an outline that jumps without taking the cursor) |
 | API 2.3 | `vault.batch`: creates and writes many files in one call, the vault refreshed once (importers, syncs) |
 | API 2.4 | Live state (Components): `./atomd/live` in the SDK, a component's window read as it changes: `activeFile`, `selection`, `cursorBlock`, `scroll`, `typing`, `theme`, `locale` |
+| API 2.5 | `vault.append`: text added at the end of a file; `view.popOut` takes `size`; keybindings in `context: "system"`, heard whichever app has the keyboard |

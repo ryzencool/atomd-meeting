@@ -5,7 +5,7 @@
 
 Start here:
 
-- A page of its own: [Panels](reference/spec/panels.md), `atomd plugin new <id> --template panel`. Shows on macOS, Windows and iOS; not yet on Android or Linux.
+- A page of its own: [Panels](reference/spec/panels.md), `atomd plugin new <id> --template panel`. Shows on macOS, Windows, Linux, iOS and Android.
 - A piece of atomd's UI: [Views](reference/spec/views.md), [Settings page](reference/spec/settings-page.md), [Margins](reference/spec/margins.md), [Blocks](reference/spec/blocks.md).
 - A block drawn in atomd's own engine (desktop only, signed): [Components](reference/spec/components.md), only where elements can't draw a block placed many times.
 
@@ -16,7 +16,7 @@ Each link is one topic. Read the ones the task needs; `api.d.ts` holds the same 
 - [atomd.editor](reference/host/editor.md): editor.read, editor.insert, editor.replaceSelection, editor.getSelection, editor.runCommand, editor.replaceRange, editor.setSelection, editor.readTextBlocks, editor.setMargin, editor.decorate, editor.edit, editor.willPaste, editor.willSave, editor.setHeader, editor.getVisibleRange, editor.scrollTo
 - [atomd.view](reference/host/view.md): view.render, view.open, view.close, view.list, view.setState, view.setHeader, view.setTitle, view.setContext, view.popOut, view.move
 - [atomd.toast](reference/host/toast.md): toast.show
-- [atomd.vault](reference/host/vault.md): vault.read, vault.create, vault.write, vault.batch, vault.edit, vault.rename, vault.readMetadata, vault.delete, vault.queryLinks, vault.resolveLinks, vault.stat, vault.queryFiles, vault.queryTasks, vault.indexStatus, vault.listTags, vault.setFrontmatter, vault.createFolder, vault.copy, vault.setTask, vault.search, vault.attach, vault.periodicFile, vault.queryRows, vault.addRow, vault.updateRow, vault.deleteRow, vault.moveRow, vault.setSection, vault.relink, vault.readBlocks
+- [atomd.vault](reference/host/vault.md): vault.read, vault.create, vault.write, vault.batch, vault.edit, vault.append, vault.rename, vault.readMetadata, vault.delete, vault.queryLinks, vault.resolveLinks, vault.stat, vault.queryFiles, vault.queryTasks, vault.indexStatus, vault.listTags, vault.setFrontmatter, vault.createFolder, vault.copy, vault.setTask, vault.search, vault.attach, vault.periodicFile, vault.queryRows, vault.addRow, vault.updateRow, vault.deleteRow, vault.moveRow, vault.setSection, vault.relink, vault.readBlocks
 - [atomd.workspace](reference/host/workspace.md): workspace.openFile, workspace.get, workspace.apply, workspace.decorateTab, workspace.decorateFiles, workspace.getContext
 - [atomd.settings](reference/host/settings.md): settings.get, settings.set
 - [atomd.dialog](reference/host/dialog.md): dialog.prompt, dialog.confirm, dialog.pick, dialog.show, dialog.close

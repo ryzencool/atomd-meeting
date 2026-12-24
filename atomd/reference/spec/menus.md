@@ -35,7 +35,7 @@ for `when` conditions and sends the selected vault paths in
 
 There is no right click on a phone, so the same entries show where the
 phone keeps such things: `file` and `header` ones in the open note's ⋯;
-those and the `editor` ones under **This note** in the ☰ sheet; `file`
+those and the `editor` ones under **This note** in the menu's sheet; `file`
 ones also when a row is held in the files; and with text selected, a key at the start of
 the bar over the keyboard raises the `editor` ones. `when` and the
 command's `context` are the same as on the desktop.

@@ -18,6 +18,15 @@ await host.call("atomd.storage.batch", { scope: "vault", ops: [
 ] });
 ```
 
+The SDK (`"atomd"`) wraps them as `storage`: `storage.list(prefix)` walks
+every page, `storage.batch(ops)` splits more than 1000 ops into calls:
+
+```ts
+import { storage } from "atomd";
+for await (const { key, value } of storage.list("card/", { scope: "vault" })) { /* … */ }
+await storage.batch(cards.map((c) => ({ op: "set", key: `card/${c.id}`, value: c })), "vault");
+```
+
 - When two devices both changed `vault` data, sync merges it key by key:
   a key changed on one side takes that change; changed on both, the newer
   file's value, whole (a value is never merged inside). So keep one thing

@@ -1,32 +1,35 @@
 # Meeting assistant
 
-Records your meetings, writes down what is said as it goes, and keeps a
-card above the meeting: what was said on one side, and beside it, part by
-part, what it was about and what you could say next. [简体中文](README.zh-CN.md)
+Records your meetings, writes down what is said as it goes, telling
+your words from the others', and keeps a small card above the meeting
+with what you could say now. [简体中文](README.zh-CN.md)
 
 - When an app is on a call (it takes the microphone and plays sound for
-  10 seconds: Tencent Meeting, Zoom, Feishu, a browser tab, any app) it
-  asks whether to record; 30 seconds after the call ends it offers to
-  stop. Or run **Start recording the meeting**. Apps listed in "Never ask
-  about" are left alone.
-- It records the meeting's sound and your microphone (macOS 14.2+; atomd
-  asks once before a plugin records other apps), recognized by the
-  system or the streaming model of Settings → Voice.
-- What is said goes into a new note in `Meetings/`, a few lines at a time.
-- A model of Settings → AI reads what was said since it last did (soon
-  after the meeting starts, then every minute, sooner when much was said)
-  and gives that part its card: a topic, what was said, what you could
-  say, the points being discussed. Older cards fold; the newest stays
-  open; **Update now** asks for one at once. What it is sent stays
-  bounded however long the meeting.
-- At the end (**End** on the card, or the status bar's red dot) the card
-  and the note get the whole meeting: its summary, the decisions and
-  action items, the follow-ups, and the audio.
+  10 seconds: Tencent Meeting, Zoom, Feishu, a browser tab, any app) a
+  notification and the card offer to record, without getting in the way
+  of the call; once the call ends they offer to stop. Or run **Start
+  recording the meeting**.
+- It records the meeting's sound and your microphone (macOS 14.2+),
+  each recognized on its own: the transcript says **Me** and **Them**.
+- Kept on top, the card is "now": what you could say (press one to copy
+  it), the points being discussed, the parts before folded to a line,
+  and the last words heard as a subtitle (press it for the whole
+  transcript). Wide, the meeting runs in rows beside the model's cards.
+  Scrolled up, it stays where you are until you go back to the latest.
+- From the card's bar: **write a note** or **ask AI** about the meeting
+  ("what SLA did they just say?"). **Mark this moment** with the card's
+  button or Ctrl-Option-M from any app.
+- What is said goes into a new note in `Meetings/` as it comes. At the
+  end the note gets the audio, the summary, decisions, action items as
+  tasks, open questions, follow-ups, the meeting's parts with their
+  times, your notes and marks, and your questions with their answers.
+- Settings: the speech language, how often the card updates, a line
+  about you and the names and terms of your meetings, which the model
+  uses.
+- If atomd ends mid-meeting, the recording is kept: the next start puts
+  it in a note, writes it down and sums it up.
 
-It tells calls from `atomd.audio.listApps` (macOS 14+).
-Elsewhere, start it yourself.
-
-Not yet: who spoke; the card over a full-screen meeting on macOS.
+Calls are noticed on macOS 14+; elsewhere, start it yourself.
 
 ## Develop
 

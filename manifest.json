@@ -17,6 +17,10 @@
         "title": "%command.stop%"
       },
       {
+        "id": "meeting.mark",
+        "title": "%command.mark%"
+      },
+      {
         "id": "meeting.open-card",
         "title": "%command.openCard%"
       }
@@ -46,14 +50,13 @@
         "key": "ask",
         "type": "boolean",
         "title": "%settings.ask%",
-        "description": "%settings.ask.help%",
         "default": true
       },
       {
         "key": "ignore",
         "type": "string",
         "title": "%settings.ignore%",
-        "description": "%settings.ignore.help%",
+        "placeholder": "%settings.ignore.placeholder%",
         "default": ""
       },
       {
@@ -77,17 +80,74 @@
         ]
       },
       {
+        "key": "lang",
+        "type": "select",
+        "title": "%settings.lang%",
+        "default": "",
+        "options": [
+          {
+            "value": "",
+            "label": "%settings.lang.auto%"
+          },
+          {
+            "value": "zh-CN",
+            "label": "简体中文"
+          },
+          {
+            "value": "zh-TW",
+            "label": "繁體中文"
+          },
+          {
+            "value": "en-US",
+            "label": "English"
+          },
+          {
+            "value": "ja-JP",
+            "label": "日本語"
+          }
+        ]
+      },
+      {
         "key": "model",
         "type": "model",
         "title": "%settings.model%",
-        "description": "%settings.model.help%",
         "default": ""
       },
       {
-        "key": "every",
-        "type": "number",
-        "title": "%settings.every%",
-        "default": 60
+        "key": "pace",
+        "type": "select",
+        "title": "%settings.pace%",
+        "default": "normal",
+        "options": [
+          {
+            "value": "fast",
+            "label": "%settings.pace.fast%"
+          },
+          {
+            "value": "normal",
+            "label": "%settings.pace.normal%"
+          },
+          {
+            "value": "calm",
+            "label": "%settings.pace.calm%"
+          }
+        ]
+      },
+      {
+        "key": "me",
+        "type": "string",
+        "title": "%settings.me%",
+        "placeholder": "%settings.me.placeholder%",
+        "default": "",
+        "scope": "synced"
+      },
+      {
+        "key": "terms",
+        "type": "string",
+        "title": "%settings.terms%",
+        "placeholder": "%settings.terms.placeholder%",
+        "default": "",
+        "scope": "synced"
       },
       {
         "key": "folder",
@@ -96,19 +156,25 @@
         "default": "Meetings",
         "scope": "synced"
       }
+    ],
+    "keybindings": [
+      {
+        "key": "ctrl+alt+m",
+        "command": "meeting.mark",
+        "context": "system"
+      }
     ]
   },
   "description": "%plugin.description%",
   "id": "meeting",
   "name": "%plugin.name%",
-  "platforms": [
-    "desktop"
-  ],
   "version": "0.2.0",
   "grants": {
     "host": [
       "atomd.ai.*",
       "atomd.ui.*"
-    ]
-  }
+    ],
+    "clipboard": true
+  },
+  "minApi": "2.5"
 }

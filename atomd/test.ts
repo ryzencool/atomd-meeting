@@ -165,6 +165,11 @@ export function fakeAtomd(files: Record<string, string> = {}, options: FakeOptio
       }
       return put(path, text);
     },
+    "atomd.vault.append": ({ path, text, ifHash }) => {
+      const before = read(path);
+      if (ifHash !== undefined && before.hash !== ifHash) throw new Error("ERR_CONFLICT: the file changed");
+      return put(path, before.data.toString("utf8") + text);
+    },
     "atomd.vault.rename": ({ from, to }) => {
       if (!exists(from) || exists(to) || under(to, from)) throw new Error("Cannot move " + from + " to " + to);
       const moved = (path: string) => to + path.slice(from.length);
