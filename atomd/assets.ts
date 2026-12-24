@@ -5,4 +5,4 @@ import "../manifest.json?url";
 import "../i18n/en.json?url";
 import "../i18n/zh-CN.json?url";
 import "../i18n/zh-TW.json?url";
-import "../panels/stats/bundle.js?url";
+import "../panels/card/bundle.js?url";

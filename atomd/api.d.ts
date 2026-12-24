@@ -130,16 +130,16 @@ export type PickItem = { id: string; label: string; detail?: string; icon?: Icon
  * @since API 2.0
  */
 export type VoiceModel = { id: string; name: string; provider: string; stt: boolean; tts: boolean; listen: boolean; local: boolean };
-/** What was said; times in milliseconds when the model gives them.
+/** What was said; times in milliseconds when the model gives them; a `both` recording's says `from`: `mic` (the user) or `system` (the others).
  * @since API 2.0
  */
-export type TranscriptSegment = { startMs?: number; endMs?: number; text: string };
+export type TranscriptSegment = { startMs?: number; endMs?: number; text: string; from?: "mic" | "system" };
 export type Transcript = { text: string; lang?: string; durationMs?: number; segments: TranscriptSegment[] };
 /** Why a microphone session or recording (`session`) or speech (`id`) ended: `done` of itself, `stopped`, `cancelled`, `maxMs`, or `error`; a recording's `audio`, where it was kept.
  * @since API 2.0
  */
 export type VoiceEnded = { session?: number; id?: number; reason: "done" | "stopped" | "cancelled" | "maxMs" | "error"; text?: string; audio?: RecordedAudio; error?: { code: string; message: string } };
-/** What a recording hears: the microphone, other apps' sound, or both mixed.
+/** What a recording hears: the microphone, other apps' sound, or both (kept as one mix, recognized apart).
  * @since API 2.0
  */
 export type RecordSource = "mic" | "system" | "both";
@@ -808,6 +808,9 @@ export interface HostCalls {
    * @since API 2.0
    */
   "atomd.vault.edit": { data: { path: string; edits: Edit[]; ifHash?: string }; result: { path: string; size: number; hash: string } };
+  /** Edits any file.
+   * @since API 2.5
+   */
   "atomd.vault.append": { data: { path: string; text: string; ifHash?: string }; result: { path: string; size: number; hash: string } };
   /** Renames files and folders.
    * @since API 2.0

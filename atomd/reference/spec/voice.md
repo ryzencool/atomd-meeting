@@ -21,6 +21,12 @@ folder, never through JS.
   (`system`) or both, with its text as it goes and the audio kept in its
   folder (docs/voice.md, Recording). atomd asks the user before a plugin
   first records other apps, and shows that it records while it does.
+- `both` is kept as one mix and recognized per side: each segment and
+  partial says `from`, `mic` (the user) or `system` (the others in a
+  call), the segments in time order by `startMs`. Without headphones the
+  microphone also hears the others: a `mic` segment comes about 2 s
+  late, and is left out when it mostly repeats what the others said
+  then. A partial isn't checked so.
 
 ```ts
 import { voice, recording } from "atomd";
@@ -31,7 +37,7 @@ const { text } = await mic.stop();
 
 // A meeting: the user and the other apps' sound, written down as it goes.
 const rec = await recording.start({ source: "both", lang: "zh-CN" });
-rec.onFinal((segment) => appendLine(segment.text));
+rec.onFinal((segment) => appendLine(segment.from === "mic" ? "我" : "对方", segment.text));
 const { audio } = await rec.stop({ to: "meetings/2026-12-09.m4a" });
 
 const { segments } = await voice.transcribe({ path: "Meeting.assets/rec.m4a" }, { timestamps: true });

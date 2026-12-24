@@ -697,9 +697,9 @@ function Wide() {
 
 function when(ms: number): string {
   if (!ms) return "";
+  // The day: a meeting's note names its time in its title.
   const d = new Date(ms);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${d.getMonth() + 1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
 function Idle() {

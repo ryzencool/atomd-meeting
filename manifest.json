@@ -172,7 +172,8 @@
   "grants": {
     "host": [
       "atomd.ai.*",
-      "atomd.ui.*"
+      "atomd.ui.*",
+      "atomd.dialog.confirm"
     ],
     "clipboard": true
   },

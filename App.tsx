@@ -197,7 +197,7 @@ async function start(app?: string) {
     const text = s.text.trim();
     if (!text) return;
     heardAt = Date.now();
-    heardLine(text, s.endMs, (s as { from?: unknown }).from);
+    heardLine(text, s.endMs, s.from);
     partial = blankHeard();
     tick();
   });
@@ -367,7 +367,7 @@ async function stop() {
     audioPath = done.audio?.path ?? null;
     // Whatever the last events didn't bring.
     for (const s of done.segments.slice(written + unwritten.filter((l) => !l.kind).length)) {
-      if (s.text.trim()) heardLine(s.text.trim(), s.endMs, (s as { from?: unknown }).from);
+      if (s.text.trim()) heardLine(s.text.trim(), s.endMs, s.from);
     }
   } catch (e) {
     error = String((e as Error).message ?? e);

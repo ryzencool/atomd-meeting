@@ -59,10 +59,10 @@ answered):
 | `atomd.voice.stopListening` | `{session}` | the transcript, as `transcribe`'s, once the last of what was said is recognized |
 | `atomd.voice.cancelListening` | `{session}` | `null`: it ends now, what was not reported dropped |
 | `atomd.recording.listSources` | | `["mic", "system", "both"]`: what this device records (below, Voice) |
-| `atomd.recording.start` | `{source?, model?, lang?, maxMs?}` | `{session, model, source}`: a recording starts (`source` default `mic`; `system` and `both` ask the user first, once per plugin); its text comes as `voice.partial` and `voice.final`, how it goes as `recording.statusChanged`. One in the app (`ERR_MIC_BUSY`); `maxMs` 4 hours, at most 12; `model: "none"` only records |
+| `atomd.recording.start` | `{source?, model?, lang?, maxMs?}` | `{session, model, source}`: a recording starts (`source` default `mic`; `system` and `both` ask the user first, once per plugin); its text comes as `voice.partial` and `voice.final` (`both`: each side recognized apart, its text with `from`), how it goes as `recording.statusChanged`. One in the app (`ERR_MIC_BUSY`); `maxMs` 4 hours, at most 12; `model: "none"` only records |
 | `atomd.recording.pause` | `{session}` | `null` |
 | `atomd.recording.resume` | `{session}` | `null` |
-| `atomd.recording.stop` | `{session, to?}` | `{text, segments, audio?: {path, size, durationMs}}` once the last of it is recognized; with `to` (an `.m4a` of its own folder) the recording is kept there, else deleted |
+| `atomd.recording.stop` | `{session, to?}` | `{text, segments, audio?: {path, size, durationMs}}` once the last of it is recognized, `segments` in time order (`both`: each with `from`); with `to` (an `.m4a` of its own folder) the recording is kept there, else deleted |
 | `atomd.recording.cancel` | `{session}` | `null`: it ends now, the recording deleted |
 | `atomd.audio.listApps` | | `[{pid, id, name, input, output}]`: the other apps using audio now, taking `input` (a microphone) or playing `output` (docs/voice.md, Apps using audio). `id` is the bundle id on macOS; empty where atomd can't tell (macOS 14+ only for now) |
 | `atomd.schedules.set` | `{id, at?, cron?, every?, notify?, data?, missed?}` | `{id, next}`: wakes the plugin at set times, once (`at`), on a cron rule or every so many seconds, kept on this device; `next` when it is due next, ms (below, Schedules) |

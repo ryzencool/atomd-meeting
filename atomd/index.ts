@@ -889,9 +889,10 @@ export type Recording = {
   session: number;
   model: string;
   source: RecordSource;
-  /** What is being said now, whole (not final). */
-  onPartial(fn: (text: string) => void): Recording;
-  /** A part that won't change any more; `endMs` is where it ends in the recording. */
+  /** What is being said now, whole (not final); for `both`, each side's apart, `from` saying which. */
+  onPartial(fn: (text: string, from?: "mic" | "system") => void): Recording;
+  /** A part that won't change any more; `endMs` is where it ends in the recording; `from` for `both`
+   * (`mic`: the user, `system`: the others), a `mic` one about 2 s late and left out when it echoes the others. */
   onFinal(fn: (segment: TranscriptSegment) => void): Recording;
   /** State, time and loudness, at most 4 times a second. */
   onStatus(fn: (status: RecordStatus) => void): Recording;
@@ -912,14 +913,14 @@ const recordSources = () => call("atomd.recording.listSources", undefined) as Pr
  * user first, once. One recording in the app (`ERR_MIC_BUSY`). `model: "none"` only records.
  * Needs `atomd.voice.record.*`. */
 async function record(opts: { source?: RecordSource; model?: string; lang?: string; maxMs?: number } = {}): Promise<Recording> {
-  const partial: ((t: string) => void)[] = [], final: ((s: TranscriptSegment) => void)[] = [];
+  const partial: ((t: string, from?: "mic" | "system") => void)[] = [], final: ((s: TranscriptSegment) => void)[] = [];
   const status: ((s: RecordStatus) => void)[] = [], ended: ((e: VoiceEnded) => void)[] = [];
   let session = -1;
   const early: [string, any][] = [];
   const route = (name: string, e: any) => {
     if (session < 0) { early.push([name, e]); return; }
     if (e.session !== session) return;
-    if (name === "partial") partial.forEach((f) => f(e.text));
+    if (name === "partial") partial.forEach((f) => f(e.text, e.from));
     else if (name === "final") final.forEach((f) => f(e.segment));
     else if (name === "status") status.forEach((f) => f(e));
     else { offs.forEach((off) => off()); ended.forEach((f) => f(e)); }

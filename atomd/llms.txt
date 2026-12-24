@@ -9,7 +9,7 @@ Start here:
 - A piece of atomd's UI: [Views](reference/spec/views.md), [Settings page](reference/spec/settings-page.md), [Margins](reference/spec/margins.md), [Blocks](reference/spec/blocks.md).
 - A block drawn in atomd's own engine (desktop only, signed): [Components](reference/spec/components.md), only where elements can't draw a block placed many times.
 
-Each link is one topic. Read the ones the task needs; `api.d.ts` holds the same types as the shared types topic.
+Each link is one topic. Read the ones the task needs; `api.d.ts` holds the same types as the shared types and host call types topics.
 
 ## Host calls and posts
 
@@ -54,6 +54,7 @@ Each link is one topic. Read the ones the task needs; `api.d.ts` holds the same 
 
 - [Events](reference/events.md)
 - [Shared TypeScript types](reference/shared-typescript-types.md)
+- [Host call types](reference/host-call-types.md)
 - [Manifest schema](reference/manifest-schema.md)
 
 ## Plugin spec
