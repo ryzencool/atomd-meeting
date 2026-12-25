@@ -99,6 +99,7 @@
     ]
   },
   "description": "%plugin.description%",
+  "icon": "icon.svg",
   "id": "meeting",
   "name": "%plugin.name%",
   "platforms": [
