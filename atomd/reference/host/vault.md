@@ -47,7 +47,7 @@ Result: { path: string; size: number; hash: string }
 
 ### atomd.vault.append
 
-Edits any file (API 2.5). Use call. Grant via name or matching pattern in capabilities.host.
+Edits any file (API 2.7). Use call. Grant via name or matching pattern in capabilities.host.
 
 ```ts
 Data: { path: string; text: string; ifHash?: string }
@@ -124,6 +124,15 @@ Reads note properties, links and tags (API 2.0). Use call. Grant via name or mat
 ```ts
 Data: TasksQuery
 Result: Page<TaskRow>
+```
+
+### atomd.vault.queryMarks
+
+Reads any file (API 2.5). Use call. Grant via name or matching pattern in capabilities.host.
+
+```ts
+Data: MarksQuery
+Result: Page<MarkRow>
 ```
 
 ### atomd.vault.indexStatus

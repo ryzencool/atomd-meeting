@@ -9,14 +9,14 @@ Start here:
 - A piece of atomd's UI: [Views](reference/spec/views.md), [Settings page](reference/spec/settings-page.md), [Margins](reference/spec/margins.md), [Blocks](reference/spec/blocks.md).
 - A block drawn in atomd's own engine (desktop only, signed): [Components](reference/spec/components.md), only where elements can't draw a block placed many times.
 
-Each link is one topic. Read the ones the task needs; `api.d.ts` holds the same types as the shared types and host call types topics.
+Each link is one topic. Read the ones the task needs; `api.d.ts` holds the same types as the shared types topics.
 
 ## Host calls and posts
 
 - [atomd.editor](reference/host/editor.md): editor.read, editor.insert, editor.replaceSelection, editor.getSelection, editor.runCommand, editor.replaceRange, editor.setSelection, editor.readTextBlocks, editor.setMargin, editor.decorate, editor.edit, editor.willPaste, editor.willSave, editor.setHeader, editor.getVisibleRange, editor.scrollTo
 - [atomd.view](reference/host/view.md): view.render, view.open, view.close, view.list, view.setState, view.setHeader, view.setTitle, view.setContext, view.popOut, view.move
 - [atomd.toast](reference/host/toast.md): toast.show
-- [atomd.vault](reference/host/vault.md): vault.read, vault.create, vault.write, vault.batch, vault.edit, vault.append, vault.rename, vault.readMetadata, vault.delete, vault.queryLinks, vault.resolveLinks, vault.stat, vault.queryFiles, vault.queryTasks, vault.indexStatus, vault.listTags, vault.setFrontmatter, vault.createFolder, vault.copy, vault.setTask, vault.search, vault.attach, vault.periodicFile, vault.queryRows, vault.addRow, vault.updateRow, vault.deleteRow, vault.moveRow, vault.setSection, vault.relink, vault.readBlocks
+- [atomd.vault](reference/host/vault.md): vault.read, vault.create, vault.write, vault.batch, vault.edit, vault.append, vault.rename, vault.readMetadata, vault.delete, vault.queryLinks, vault.resolveLinks, vault.stat, vault.queryFiles, vault.queryTasks, vault.queryMarks, vault.indexStatus, vault.listTags, vault.setFrontmatter, vault.createFolder, vault.copy, vault.setTask, vault.search, vault.attach, vault.periodicFile, vault.queryRows, vault.addRow, vault.updateRow, vault.deleteRow, vault.moveRow, vault.setSection, vault.relink, vault.readBlocks
 - [atomd.workspace](reference/host/workspace.md): workspace.openFile, workspace.get, workspace.apply, workspace.decorateTab, workspace.decorateFiles, workspace.getContext
 - [atomd.settings](reference/host/settings.md): settings.get, settings.set
 - [atomd.dialog](reference/host/dialog.md): dialog.prompt, dialog.confirm, dialog.pick, dialog.show, dialog.close
@@ -35,7 +35,7 @@ Each link is one topic. Read the ones the task needs; `api.d.ts` holds the same 
 - [atomd.agent](reference/host/agent.md): agent.hook, agent.updateTool, agent.send, agent.listTools, agent.setActiveTools, agent.appendEntry, agent.listEntries, agent.listModels, agent.setModel
 - [atomd.review](reference/host/review.md): review.propose, review.list, review.settle
 - [atomd.pins](reference/host/pins.md): pins.list
-- [atomd.data](reference/host/data.md): data.download, data.unzip, data.pick
+- [atomd.data](reference/host/data.md): data.download, data.unzip, data.pick, data.cancelDownload
 - [atomd.db](reference/host/db.md): db.exec, db.query, db.batch
 - [atomd.canvas](reference/host/canvas.md): canvas.read, canvas.apply
 - [atomd.voice](reference/host/voice.md): voice.listModels, voice.transcribe, voice.speak, voice.stopSpeaking, voice.startListening, voice.stopListening, voice.cancelListening
@@ -49,12 +49,14 @@ Each link is one topic. Read the ones the task needs; `api.d.ts` holds the same 
 - [atomd.export](reference/host/export.md): export.run, export.block
 - [atomd.sync](reference/host/sync.md): sync.request
 - [atomd.pdf](reference/host/pdf.md): pdf.readMarks, pdf.addMark, pdf.updateMark, pdf.deleteMark
+- [atomd.media](reference/host/media.md): media.write
+- [atomd.web](reference/host/web.md): web.render
 
 ## Events, types and the manifest
 
 - [Events](reference/events.md)
 - [Shared TypeScript types](reference/shared-typescript-types.md)
-- [Host call types](reference/host-call-types.md)
+- [Shared TypeScript types (2)](reference/shared-typescript-types-2.md)
 - [Manifest schema](reference/manifest-schema.md)
 
 ## Plugin spec
@@ -116,6 +118,7 @@ Each link is one topic. Read the ones the task needs; `api.d.ts` holds the same 
 - [Links into atomd](reference/spec/links-into-atomd.md)
 - [Plugin data](reference/spec/plugin-data.md)
 - [Large data](reference/spec/large-data.md)
+- [Web pages](reference/spec/web-pages.md)
 - [Voice](reference/spec/voice.md)
 - [Plugins calling plugins](reference/spec/plugins-calling-plugins.md)
 - [Running commands](reference/spec/running-commands.md)

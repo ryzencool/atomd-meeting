@@ -22,7 +22,7 @@ keymap holds atomd's keys, the running plugins' and the user's
   without a modifier, the editor's own (Tab, Enter, Backspace, arrows),
   but never one that types a character (a character or Space needs `mod`
   or `ctrl`; Option with a letter types one on a Mac). `system`
-  (API 2.5, desktop), whichever app has the keyboard: a mark in a
+  (API 2.7, desktop), whichever app has the keyboard: a mark in a
   meeting, a capture from anywhere. It takes the key from every app, so
   it needs `mod`, `ctrl` or `alt`; the user can move or remove it in
   Settings like any other.

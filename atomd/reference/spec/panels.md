@@ -99,9 +99,15 @@ view.onHeaderPressed((id) => { if (id === "library") showLibrary(); });
   is pressable (not the last, which is where it is).
 - `status`: a short line, muted, between them and the buttons.
 - `actions` (at most 8): `{id, icon, label?, tooltip?, active?,
-  disabled?}`, atomd's ghost buttons (an icon, and its `label` beside it
-  when given); `active` shows one on. There is no filled or colored
-  variant: what a plugin offers looks as atomd's own.
+  disabled?, tone?}`, atomd's ghost buttons (an icon, and its `label` beside it
+  when given); `active` shows one on, `tone: "danger"` draws it red (stop,
+  delete). There is no filled variant: what a plugin offers looks as atomd's own.
+- `live`: something is going on (recording, streaming): a red dot first.
+
+In a window of its own kept on top with this tab alone, the header is the
+window's one bar: beside the system's window buttons (left on macOS, right
+on Windows), the pin last, and the tab draws no other. A panel meant to sit
+small on top (a meeting, a timer) keeps its controls there and none of its own.
 - Pressing sends `atomd.view.action {view, leaf, id, action: "press"}` to
   the plugin's background and its panels (`view.onHeaderPressed`).
 - The header stays with the tab while the panel is stopped (the tab hidden)
@@ -151,10 +157,14 @@ A manifest's `platforms` and the `platform` / `mobile` context keys of
 
 **Looking like atomd.** `"atomd/panel"` gives a panel atomd's look:
 `Page`, `Column`, `Row`, `Card`, `Text`, `Heading`, `Section`, `Field`,
-`SettingRow`, `Divider`, `Button`, `Input`, `Switch`, `Checkbox`,
+`SettingRow`, `Divider`, `Button`, `Input`, `Textarea`, `Switch`,
+`Checkbox`, `Radio`, `Segmented`, `Tabs`, `Select`, `Slider`,
+`DatePicker`, `Dialog`, `Drawer`, `Popover`, `Tooltip`, `DataTable`,
 `Progress`, `Badge`, `Alert`, `Skeleton` and `Empty`, with atomd's sizes,
-wrapping `nsh/base` (`atomd plugin sync` keeps it current). A panel is
-given atomd's theme, so they follow the theme the user picks.
+wrapping `nsh/base` (`atomd plugin sync` keeps it current). `nsh/base`'s
+own controls have no look at all until you give their parts classes, so
+use these. A panel is given atomd's theme, so they follow the theme the
+user picks.
 
 For your own panel styles, use token classes for colors and for sizes that
 match the theme defaults, such as `rounded-(--radius-ui)` for 10 pt and

@@ -256,8 +256,10 @@ export type ViewHeader = {
   crumbs?: { id?: string; label: string }[];
   /** A short line in the middle (what it is doing). */
   status?: string;
-  /** Buttons on the right, drawn as atomd's: at most 8. */
-  actions?: { id: string; icon: IconName; label?: string; tooltip?: string; active?: boolean; disabled?: boolean }[];
+  /** Buttons on the right, drawn as atomd's: at most 8. `tone: "danger"` draws one red (stop, delete). */
+  actions?: { id: string; icon: IconName; label?: string; tooltip?: string; active?: boolean; disabled?: boolean; tone?: "danger" }[];
+  /** Something is going on (recording, streaming): a red dot first. */
+  live?: boolean;
 };
 export type WorkspaceLeaf = { view: string; title: string | null; role: "document" | "companion"; pinned: boolean; fixed: boolean; shown: boolean; path?: string };
 export type WorkspaceState = {
@@ -391,7 +393,7 @@ export type CommandInfo = { id: string; title: string; plugin: string | null; av
  * @since API 2.0
  */
 export type PluginInfo = { id: string; installed: boolean; on: boolean; name?: string; version?: string; methods?: string[]; events?: string[] };
-/** A condition of `vault.queryFiles` and `vault.queryTasks`. A `tag` counts the
+/** A condition of `vault.queryFiles`, `vault.queryTasks` and `vault.queryMarks`. A `tag` counts the
  * tags under it (`a` counts `a/b`); a `folder` its subfolders.
  * @since API 2.0
  */
@@ -416,6 +418,11 @@ export type FileField = "path" | "name" | "basename" | "ext" | "folder" | "size"
 export type TaskField = "path" | "name" | "basename" | "folder" | "line" | "text" | "status" | "completed"
   | "checked" | "depth" | "parent" | "due" | "scheduled" | "start" | "done" | "created" | "cancelled"
   | "priority" | "recurrence" | "tag" | "file.tag" | `fields.${string}` | `file.frontmatter.${string}`;
+/** A mark's fields, and its note's (`file.*`; `tag` is the note's).
+ * @since API 2.5
+ */
+export type MarkField = "path" | "name" | "basename" | "folder" | "line" | "kind" | "place" | "text" | "comment"
+  | "color" | "pdf" | "page" | "id" | "tag" | "file.tag" | "file.mtime" | "file.created" | `file.frontmatter.${string}`;
 export type Sort<F extends string> = F | { field: F; desc?: boolean };
 /** How many of a file's tasks match `where` (all, without it), as the
  * row's `counts[as]`: `{ count: "tasks", as: "done", where: { field: "completed", value: true } }`.
@@ -442,6 +449,20 @@ export type TasksQuery = {
   where?: Condition<TaskField>;
   select?: (TaskField | "tags" | "file.tags" | "fields" | "file.frontmatter")[];
   sort?: Sort<TaskField> | Sort<TaskField>[];
+  limit?: number;
+  cursor?: string | null;
+  total?: boolean;
+};
+/** `atomd.vault.queryMarks`: the highlights and underlines in the vault: a
+ * note's `==words==` (and `{==words==}{>>comment<<}`) and `<u>words</u>`, and each PDF's marks
+ * (its `<file>.pdf.annotations.md`). Newest notes first:
+ * `{ sort: { field: "file.mtime", desc: true } }`.
+ * @since API 2.5
+ */
+export type MarksQuery = {
+  where?: Condition<MarkField>;
+  select?: (MarkField | "link" | "file.tags" | "file.frontmatter")[];
+  sort?: Sort<MarkField> | Sort<MarkField>[];
   limit?: number;
   cursor?: string | null;
   total?: boolean;
@@ -545,6 +566,37 @@ export type TaskRow = {
   fields?: Record<string, string>;
   /** Its file's tags and front matter, when selected. */
   file?: { tags?: string[]; frontmatter?: Record<string, unknown> };
+};
+/** A mark of `vault.queryMarks`. Only `path` is in every row; without
+ * `select`, all its own fields are.
+ * @since API 2.5
+ */
+export type MarkRow = {
+  /** The note it is in (a PDF's: its annotations note). */
+  path: string;
+  name?: string;
+  basename?: string;
+  folder?: string;
+  /** Its line in the note, from 0. */
+  line?: number;
+  kind?: "highlight" | "underline";
+  /** `words`; a PDF's may be a `region` or a line drawn (`ink`). */
+  place?: "words" | "region" | "ink";
+  /** The words: a PDF's as on the page, a note's as written (Markdown);
+   * `""` for a region. At most 2000 bytes. */
+  text?: string;
+  comment?: string | null;
+  /** A board color `"1"`…`"6"` or `#rrggbb`; `null`: the default. */
+  color?: string | null;
+  /** The PDF it marks, and the page (from 1); `null` for a note's. */
+  pdf?: string | null;
+  page?: number | null;
+  /** The block id it is linked by, when it has one. */
+  id?: string | null;
+  /** Where a link to it leads: `book.pdf#page=3&ann=<id>`, `Notes/Plan#^<id>`. */
+  link?: string | null;
+  /** Its note's tags, front matter and times (ms), when selected. */
+  file?: { tags?: string[]; frontmatter?: Record<string, unknown>; mtime?: number; created?: number };
 };
 export type SetTask = {
   path: string; line: number; status?: string; text?: string; expect?: string; doneDate?: boolean;
@@ -729,52 +781,4 @@ export interface UiProps {
   /** a day picked from a month's calendar: a button showing it, opening the calendar (previous and next month, Today, Clear) */
   DatePicker: { label?: unknown | UiExpr; value?: string | UiExpr; min?: string | UiExpr; max?: string | UiExpr; placeholder?: unknown | UiExpr; format?: string | UiExpr; highlight?: unknown[] | UiExpr; checks?: UiCheck[] | UiExpr; validateOn?: "change" | "blur" | "submit" | UiExpr; className?: string | UiExpr; };
 }
-/** The events of each type that sends some, and the value each carries (`press` none). */
-export interface UiEvents {
-  Box: { press: null; };
-  Button: { press: null; };
-  IconButton: { press: null; };
-  Input: { submit: string; change: string; blur: string; key: null; };
-  DataTable: { change: unknown; rowPress: null; select: unknown; };
-  Toggle: { change: boolean; };
-  Checkbox: { change: boolean; };
-  Select: { change: unknown; };
-  Slider: { change: number; };
-  Shape: { press: null; };
-  Tabs: { change: unknown; };
-  Collapsible: { change: boolean; };
-  Dialog: { close: null; };
-  Drawer: { close: null; };
-  Carousel: { change: number; };
-  Textarea: { change: string; blur: string; key: null; };
-  Radio: { change: unknown; };
-  Switch: { change: boolean; };
-  Link: { press: null; };
-  DropdownMenu: { select: unknown; };
-  ToggleGroup: { change: unknown; };
-  ButtonGroup: { change: unknown; };
-  Pagination: { change: number; };
-  Segmented: { change: unknown; };
-  ColorPicker: { change: string; };
-  DatePicker: { change: string; };
-}
-/** The named slots of each type that has some (its default slot is `children`). */
-export interface UiSlots {
-  Dialog: "footer";
-  Drawer: "footer";
-}
-/** One element of a spec: its type, props, children (ids), and when it shows, repeats, what its events (and `show`, any element's: first shown) and watched state do, and its named slots. A `show` or `watch` runs only what reads: no `command`, no `open`, a plugin's method only when it says `harmless`. */
-export type UiElement = { [T in keyof UiProps]: {
-  type: T; props?: UiProps[T]; children?: string[];
-  visible?: unknown; repeat?: { statePath: string | { $item: string }; key?: string };
-  on?: Record<string, UiAction | UiAction[]>;
-  watch?: Record<string, UiAction | UiAction[]>;
-  slots?: T extends keyof UiSlots ? Partial<Record<UiSlots[T], string[]>> : never;
-} }[keyof UiProps]
-  | { type: `${string}/${string}`; props?: Record<string, unknown>; children?: string[]; visible?: unknown; repeat?: { statePath: string | { $item: string }; key?: string }; on?: Record<string, UiAction | UiAction[]>; watch?: Record<string, UiAction | UiAction[]>; slots?: Record<string, string[]> };
-/** A UI spec (json-render's format): `root` names the element at the top. */
-export type UiSpec = { spec?: 1; root: string; elements: Record<string, UiElement>; state?: Record<string, unknown> };
-/** What a view shows (`atomd.view.render`): buttons in its bar, its spec, and an element of the spec pinned below (`footer`). */
-export type ViewContent = { actions?: { id: string; icon: IconName; label?: string }[]; spec?: UiSpec; footer?: string; follow?: boolean };
-
 ```

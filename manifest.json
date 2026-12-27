@@ -177,5 +177,5 @@
   "grants": {
     "clipboard": true
   },
-  "minApi": "2.5"
+  "minApi": "2.7"
 }

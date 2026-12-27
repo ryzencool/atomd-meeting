@@ -1,6 +1,54 @@
-# Host call types
+# Shared TypeScript types (2)
 
 ```ts
+/** The events of each type that sends some, and the value each carries (`press` none). */
+export interface UiEvents {
+  Box: { press: null; };
+  Button: { press: null; };
+  IconButton: { press: null; };
+  Input: { submit: string; change: string; blur: string; key: null; };
+  DataTable: { change: unknown; rowPress: null; select: unknown; };
+  Toggle: { change: boolean; };
+  Checkbox: { change: boolean; };
+  Select: { change: unknown; };
+  Slider: { change: number; };
+  Shape: { press: null; };
+  Tabs: { change: unknown; };
+  Collapsible: { change: boolean; };
+  Dialog: { close: null; };
+  Drawer: { close: null; };
+  Carousel: { change: number; };
+  Textarea: { change: string; blur: string; key: null; };
+  Radio: { change: unknown; };
+  Switch: { change: boolean; };
+  Link: { press: null; };
+  DropdownMenu: { select: unknown; };
+  ToggleGroup: { change: unknown; };
+  ButtonGroup: { change: unknown; };
+  Pagination: { change: number; };
+  Segmented: { change: unknown; };
+  ColorPicker: { change: string; };
+  DatePicker: { change: string; };
+}
+/** The named slots of each type that has some (its default slot is `children`). */
+export interface UiSlots {
+  Dialog: "footer";
+  Drawer: "footer";
+}
+/** One element of a spec: its type, props, children (ids), and when it shows, repeats, what its events (and `show`, any element's: first shown) and watched state do, and its named slots. A `show` or `watch` runs only what reads: no `command`, no `open`, a plugin's method only when it says `harmless`. */
+export type UiElement = { [T in keyof UiProps]: {
+  type: T; props?: UiProps[T]; children?: string[];
+  visible?: unknown; repeat?: { statePath: string | { $item: string }; key?: string };
+  on?: Record<string, UiAction | UiAction[]>;
+  watch?: Record<string, UiAction | UiAction[]>;
+  slots?: T extends keyof UiSlots ? Partial<Record<UiSlots[T], string[]>> : never;
+} }[keyof UiProps]
+  | { type: `${string}/${string}`; props?: Record<string, unknown>; children?: string[]; visible?: unknown; repeat?: { statePath: string | { $item: string }; key?: string }; on?: Record<string, UiAction | UiAction[]>; watch?: Record<string, UiAction | UiAction[]>; slots?: Record<string, string[]> };
+/** A UI spec (json-render's format): `root` names the element at the top. */
+export type UiSpec = { spec?: 1; root: string; elements: Record<string, UiElement>; state?: Record<string, unknown> };
+/** What a view shows (`atomd.view.render`): buttons in its bar, its spec, and an element of the spec pinned below (`footer`). */
+export type ViewContent = { actions?: { id: string; icon: IconName; label?: string }[]; spec?: UiSpec; footer?: string; follow?: boolean };
+
 /** Calls (`host.call(name, data)`), answered. */
 export interface HostCalls {
   /** Reads the open note.
@@ -14,7 +62,7 @@ export interface HostCalls {
   /** Shows notices.
    * @since API 2.0
    */
-  "atomd.toast.show": { data: { message: string }; result: null };
+  "atomd.toast.show": { data: { message: string; path?: string; action?: string; failed?: boolean }; result: boolean | null };
   /** Reads any file.
    * @since API 2.0
    */
@@ -36,7 +84,7 @@ export interface HostCalls {
    */
   "atomd.vault.edit": { data: { path: string; edits: Edit[]; ifHash?: string }; result: { path: string; size: number; hash: string } };
   /** Edits any file.
-   * @since API 2.5
+   * @since API 2.7
    */
   "atomd.vault.append": { data: { path: string; text: string; ifHash?: string }; result: { path: string; size: number; hash: string } };
   /** Renames files and folders.
@@ -155,6 +203,10 @@ export interface HostCalls {
    * @since API 2.0
    */
   "atomd.vault.queryTasks": { data: TasksQuery; result: Page<TaskRow> };
+  /** Reads any file.
+   * @since API 2.5
+   */
+  "atomd.vault.queryMarks": { data: MarksQuery; result: Page<MarkRow> };
   /** Lists all files.
    * @since API 2.0
    */
@@ -382,7 +434,7 @@ export interface HostCalls {
   /** Downloads files into its own folder.
    * @since API 2.0
    */
-  "atomd.data.download": { data: { url: string; to: string; sha256?: string; headers?: Record<string, string> }; result: { path: string; size: number; sha256: string } };
+  "atomd.data.download": { data: ({ url: string } | { parts: { url: string; range?: [number, number]; key?: { url: string; iv: string } }[] }) & { to: string; sha256?: string; headers?: Record<string, string>; progress?: boolean }; result: { path: string; size: number; sha256: string } };
   /** Unpacks archives in its own folder.
    * @since API 2.0
    */
@@ -603,6 +655,18 @@ export interface HostCalls {
    * @since API 2.2
    */
   "atomd.editor.scrollTo": { data: { path: string; pos: number; align?: "start" | "center" }; result: null };
+  /** Downloads files into its own folder.
+   * @since API 2.6
+   */
+  "atomd.data.cancelDownload": { data: { to: string }; result: null };
+  /** Writes audio and video files in its own folder.
+   * @since API 2.6
+   */
+  "atomd.media.write": { data: { to: string; tracks: { from: string; kind: "video" | "audio" }[]; cover?: string }; result: { path: string; size: number } };
+  /** Opens web pages out of sight to read them, signed in where you are in atomd.
+   * @since API 2.6
+   */
+  "atomd.web.render": { data: { url: string; ready?: string; show?: string; userAgent?: string; timeout?: number }; result: { html: string; url: string; ready: boolean } };
 }
 
 /** Posts (`host.post(name, data)`), without a result. */
@@ -618,7 +682,7 @@ export interface HostPosts {
   /** Shows a status bar item.
    * @since API 2.0
    */
-  "atomd.statusBar.set": { data: { id?: string; text?: string | null; tooltip?: string; icon?: string } };
+  "atomd.statusBar.set": { data: { id?: string; text?: string | null; tooltip?: string; icon?: string; path?: string } };
   /** Draws code blocks and file embeds in notes.
    * @since API 2.0
    */

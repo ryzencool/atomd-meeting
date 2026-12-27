@@ -17,6 +17,12 @@ has the key, atomd displays the key without its percent signs. Manifest
 text follows the app's language live. Menu objects can set a `title` or
 inherit the command or submenu title.
 
+Before a plugin is installed, the marketplace reads the same `name` and
+`description` from the manifest on the default branch (a hosted plugin's:
+its release), and the catalogs for keys. Its page shows
+`README.<locale>.md` when there is one (`README.zh-CN.md`, `README.en.md`;
+Traditional Chinese falls back to `README.zh-CN.md`), else `README.md`.
+
 `atomd plugin check` requires every manifest message key in `i18n/en.json`
 and warns about missing keys in the other catalogs. To publish, the
 generated `atomd/assets.ts` imports each catalog with `?url` so NSH

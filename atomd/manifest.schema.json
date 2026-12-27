@@ -46,7 +46,7 @@
       "description": "Minimum plugin API level as 2.N. The form 2.N.0 is also accepted. The atomd app version is set independently with minAtomdVersion.",
       "pattern": "^2[.][0-9]+([.]0)?$",
       "examples": [
-        "2.5"
+        "2.7"
       ]
     },
     "icon": {
@@ -248,7 +248,7 @@
           ]
         },
         "themes": {
-          "description": "Its themes, which Settings → General offers.",
+          "description": "Its themes, which Settings → Appearance offers.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/ThemeSpec"
@@ -271,7 +271,7 @@
           "default": null
         },
         "iconPacks": {
-          "description": "Its icon packs, which Settings → General offers (1.12.0).",
+          "description": "Its icon packs, which Settings → Appearance offers (1.12.0).",
           "type": "array",
           "items": {
             "$ref": "#/$defs/IconPackSpec"
@@ -279,7 +279,7 @@
           "default": []
         },
         "webClip": {
-          "description": "Its readers for web clips (1.45.0): sites that read their platform's\nlinks, and formats that settle every clip, in one script the share\nsheets run (docs/plugins.md, Web clips).",
+          "description": "Its readers for web clips (1.45.0): sites that read their platform's\nlinks, by rules (2.6) or by a script the share sheets run, and formats\nin that script, which settle every clip.",
           "anyOf": [
             {
               "$ref": "#/$defs/WebClipSpec"
@@ -500,13 +500,13 @@
           "$ref": "#/$defs/LocalizedText"
         },
         "when": {
-          "description": "A condition over platform, mobile, menu, documentOpen, documentPath, documentName, documentFolder, documentExtension, hasSelection, filePath, fileName, fileExtension, isFolder, fileCount, leafView, editorFocused, blockType, inList, listDepth, inCode, inTable, lineEmpty, atLineStart, atLineEnd, or context.<key>. See Command conditions in the plugin spec.",
+          "description": "A condition over platform, mobile, menu, documentOpen, documentPath, documentName, documentFolder, documentExtension, hasSelection, filePath, fileName, fileExtension, isFolder, fileCount, leafView, linkUrl, editorFocused, blockType, inList, listDepth, inCode, inTable, lineEmpty, atLineStart, atLineEnd, or context.<key>. See Command conditions in the plugin spec.",
           "type": [
             "string",
             "null"
           ],
           "default": null,
-          "maxLength": 500,
+          "maxLength": 4000,
           "examples": [
             "documentOpen",
             "hasSelection && !mobile",
@@ -757,6 +757,12 @@
           }
         },
         "pdf": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MenuEntry"
+          }
+        },
+        "link": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/MenuEntry"
@@ -1119,12 +1125,16 @@
       ]
     },
     "WebClipSpec": {
-      "description": "A plugin's readers for web clips (`contributes.webClip`): its script,\nwhich the share sheets' web view runs (it registers sites and formats\nwith `atomdSites`), the sites in it and the hosts each reads, and whether\nit registers a format.",
+      "description": "A plugin's readers for web clips (`contributes.webClip`): the sites it\nreads, each by rules or by the script, which a web view runs (it registers\nsites and formats with `atomdSites`), and whether that script registers a\nformat.",
       "type": "object",
       "properties": {
         "script": {
-          "description": "The script, inside the plugin.",
-          "type": "string"
+          "description": "The script, inside the plugin; needed by a format and by a site\nwithout rules.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "sites": {
           "type": "array",
@@ -1133,14 +1143,11 @@
           }
         },
         "format": {
-          "description": "It registers a format, run on every clip.",
+          "description": "Its script registers a format, run on every clip.",
           "type": "boolean",
           "default": false
         }
-      },
-      "required": [
-        "script"
-      ]
+      }
     },
     "WebClipSiteSpec": {
       "description": "A site a plugin reads (`contributes.webClip.sites`).",
@@ -1158,12 +1165,158 @@
           "items": {
             "type": "string"
           }
+        },
+        "patterns": {
+          "description": "The links it reads on them, all without: a path, `*` for one character\nor more (`/posts/*`), then the query's values it needs (`/item?id=*`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "rules": {
+          "description": "How to read its pages without a script.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipRules"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
         "id",
         "name",
         "hosts"
+      ]
+    },
+    "WebClipRules": {
+      "description": "A site's pages as data (`contributes.webClip.sites[].rules`, API 2.6).\nEverything but `content` is taken from what the page says about itself\n(JSON-LD, meta tags) when it isn't given.",
+      "type": "object",
+      "properties": {
+        "content": {
+          "description": "The text: every element it selects, in order.",
+          "$ref": "#/$defs/WebClipSelectors"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "author": {
+          "description": "Every one it selects.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "published": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tags": {
+          "description": "Every one it selects.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "site": {
+          "description": "The site's name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remove": {
+          "description": "What is left out of the text, each a CSS selector.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lazyImage": {
+          "description": "The attribute pictures loaded late keep their address in, when it is\nnone of the usual (`data-src`, `data-original`…).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "userAgent": {
+          "description": "Whom the page is asked for as: a desktop browser, or a phone's.",
+          "$ref": "#/$defs/WebClipAgent"
+        },
+        "render": {
+          "description": "Draw the page at once: its source never holds the text. Without it the\npage is drawn only when its source lacks `content`.",
+          "type": "boolean"
+        },
+        "waitFor": {
+          "description": "The page drawn is ready once this is there; `content` without it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "content"
+      ]
+    },
+    "WebClipSelectors": {
+      "description": "A CSS selector, or several, of which the first that finds something\ncounts. `@name` after one takes that attribute instead of the text\n(`time@datetime`).",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "WebClipAgent": {
+      "type": "string",
+      "enum": [
+        "desktop",
+        "mobile"
       ]
     },
     "ToolbarItemSpec": {

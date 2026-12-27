@@ -83,6 +83,21 @@ up, as `#rect=` writes it). A command can translate or explain the
 words, make a flashcard of them or look a term up; `atomd.pdf.addMark`
 marks them.
 
+`menus.link` adds to a web link's menu: its right-click menu and
+the "…" of its card in a note, and the buttons of the phone's card for a
+copied link (submenus don't show there). `linkUrl` in a command's `when` says which links it is for:
+
+```json
+"commands": [{ "id": "save-talk", "title": "Save the talk", "when": "linkUrl =~ '^https://talks\\.example\\.com/\\d+'" }],
+"menus": { "link": ["save-talk"] }
+```
+
+The context is `{menu: "link", path, link: {url}}`: the note the link
+is in and its address. From the phone's card, atomd first saves the
+page as a note (a clipping), and `path` is that note. So a plugin
+never reads the clipboard: it hears of a link once the user presses its
+button.
+
 Items that change (recent folders, open chats, accounts) are set ahead,
 not asked for as the menu opens: `atomd.menu.setItems {submenu, items}`
 puts `[{id, title, icon?, checked?, disabled?}]` (at most 100) at the end

@@ -52,6 +52,7 @@
 | `atomd.voice.ended` | `{session, reason, text, error?}` or `{id, reason, error?}` | its microphone session, its recording or its speech ended: `reason` is `done` (of itself), `stopped`, `cancelled`, `maxMs` or `error` (with `error: {code, message}`); a session's `text` is all that was said; a recording's `audio: {path, size, durationMs}` is where its audio was kept |
 | `atomd.recording.statusChanged` | `{session, state, elapsedMs, level, pausedBy?}` | how its recording goes, at most 4 times a second while something changes: `state` `starting`, `recording` or `paused`; `level` the loudness, 0–1; `pausedBy` `interruption` or `disk` |
 | `atomd.audio.changed` | `{apps}` | the other apps using audio, or what they do, changed (as `audio.listApps` answers). Looked at every 2 s while it runs |
+| `atomd.data.progress` | `{to, received, total}` | what came so far of its download into `to` (called with `progress`), in bytes, at most 4 times a second; `total` is `null` when the server doesn't say |
 | `atomd.ai.delta` | `{id, text}` | the next piece of its streamed chat `id` |
 | `atomd.ai.done` | `{id, text, model, usage?, error?}` | its streamed chat `id` ended: `text` is the whole reply, or `error: {code, message}` |
 | `atomd.recording.recovered` | `{path, size}` | a recording of its, left when atomd ended, was kept at `path` in its folder |

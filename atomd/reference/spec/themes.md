@@ -64,7 +64,7 @@ plugin declares, put its plugin id and `cssVars` under `plugins`:
 
 Each plugin section can set that plugin's declared `x-*` tokens, using
 `theme`, `light` and `dark` as above. References to atomd tokens use the
-app's final values. Settings → Customize lists enabled plugins' tokens
+app's final values. Settings → Appearance lists enabled plugins' tokens
 under their names. Edits are stored in the same `plugins` section of
 `themeOverrides`, and that section is included in imports and exports.
 
@@ -73,15 +73,17 @@ under their names. Edits are stored in the same `plugins` section of
 A theme also styles what a note is made of (headings, paragraphs, quotes,
 code, lists, tasks, tables, links, …) with `styles`: one key a selector,
 its declarations as CSS writes them. It goes over atomd's own note sheet
-and under the user's changes (Settings → General → Typography, Settings →
-Customize → Note elements).
+and under the user's changes (Settings → Appearance → Typography, Settings →
+Appearance → Note elements). A template the user picks for documents there
+(Notion, Craft, Book, …) is drawn in place of the theme's `styles`; the
+theme's tokens stay, but `marker` and `font-doc` where the template sets them.
 
 ```json
 {
   "atomdTheme": 2,
   "cssVars": { "light": { "primary": "#5e81ac" } },
   "styles": {
-    "note": { "line-height": "1.75" },
+    "doc": { "line-height": "1.75", "max-width": "40em" },
     "h1": { "font-size": "1.875rem", "font-weight": "700", "border-bottom": "1px solid var(--border)", "padding-bottom": "6px" },
     "h2": { "color": "var(--primary)", "margin-top": "28px" },
     ".dark h2": { "color": "#88c0d0" },
@@ -92,8 +94,8 @@ Customize → Note elements).
 ```
 
 Selectors name Markdown's elements, not how atomd draws them, so a theme
-keeps working as atomd's editor changes: `note` (the text as a whole, whose
-color, font, size and line height the rest inherit), `h1`–`h6`, `p`,
+keeps working as atomd's editor changes: `doc` (the text as a whole, whose
+color, font, size and line height the rest inherit; it was named `note`), `h1`–`h6`, `p`,
 `blockquote`, `pre` and `pre[lang=rust]`, `hr`, `ul`, `ol`, `ul[task]`,
 `li`, `li[task]`, `li[checked]`, `table`, `th`, `td`, `img`, `math`,
 `footnote`, and inline `strong`, `em`, `del`, `u`, `code`, `a`, `a:hover`,
@@ -104,7 +106,9 @@ color, font, size and line height the rest inherit), `h1`–`h6`, `p`,
   `text-align`; `text-decoration` and its longhands,
   `text-underline-offset`; `background-color`, `opacity`; `margin-top`,
   `margin-bottom`, `padding`; `border` and its sides, `border-radius`;
-  `height` on `hr`.
+  `height` on `hr`; on `doc`, `max-width` (how wide a line is, `44em`, or
+  `none`) and `text-autospace` (`normal`, `no-autospace`: room drawn
+  between CJK and Latin text).
 - Lengths in `px`, `rem` (the note's text size) or `em`; a line height as
   a factor. Text sizes in `rem` and line heights as factors follow the
   note's text size the user picks; spacing in `px` doesn't.
@@ -113,16 +117,16 @@ color, font, size and line height the rest inherit), `h1`–`h6`, `p`,
 - Not taken: descendant selectors (`blockquote p`), classes, `*`,
   `::before`, `content`, `width`, side margins, `position`, `display`,
   `box-shadow`, animations, `@media`. What isn't taken is left out
-  (logged, and listed in Settings → Customize); the rest still applies.
+  (logged, and listed in Settings → Appearance); the rest still applies.
 
-The whole contract is `docs/theming.md`, 10; Settings → Customize → Copy a
+The whole contract is `docs/theming.md`, 10; Settings → Appearance → Copy a
 prompt for AI gives it with the token names, for a chat to write a sheet.
 
 #### A theme written as CSS
 
 A theme's `path` may end in `.css`: `:root`'s custom properties are its
 light (and both appearances') tokens, `.dark`'s its dark ones, and its
-rules on the note's elements its `styles`, as Settings → Customize
+rules on the note's elements its `styles`, as Settings → Appearance
 imports CSS. It is read under contract 2. Tailwind's and shadcn's own
 at-rules (`@theme inline`, `@layer base`) are passed over, so a tweakcn
 export works as it is.
@@ -142,7 +146,7 @@ leading `assets/`), so the signature covers them; a development folder's
 are read from the folder (Developer mode, as any unsigned plugin).
 
 The theme chosen is kept per device (`theme`: `<plugin id>/<theme id>`).
-The user's own changes (Settings → Customize) are a theme file of the same
+The user's own changes (Settings → Appearance) are a theme file of the same
 form laid over the theme picked, kept for every device that syncs the vault
 (`themeOverrides`); a plugin's panels are drawn with them too. The user can
 also export what is drawn as a theme plugin folder of this form.

@@ -33,13 +33,14 @@ export type SettingSpec = {
 
 /** Where a command ran: the open note (quick open, a hotkey) or the menu's note, and the selected text from the editor's menu.
  * From a key in the note editor: the `key` pressed and where the cursor was, `editor`.
- * From a "new" menu: the `folder` to make it in. From a block's menu: the `block`. */
+ * From a "new" menu: the `folder` to make it in. From a block's menu: the `block`. From a web link's: the `link`, in note `path`. */
 export type CommandContext = {
   path: string | null;
   selection?: string;
-  menu?: "editor" | "file" | "files" | "tab" | "canvas" | "new" | "block" | "header";
+  menu?: "editor" | "file" | "files" | "tab" | "canvas" | "new" | "block" | "header" | "pdf" | "link";
   folder?: string;
   block?: { type: string; from: number; to: number; text: string };
+  link?: { url: string };
   paths?: string[];
   fileCount?: number;
   leaf?: string;
@@ -125,8 +126,12 @@ export function t(key: string, vars?: Record<string, string | number>): string {
 /** The document open in the editor (unsaved typing included), or null. Needs `atomd.editor.read`. */
 const readEditor = () => call("atomd.editor.read", undefined);
 
-/** Shows a toast. Needs `atomd.toast.show`. */
-const notify = (message: string) => post("atomd.toast.show", { message });
+/** Shows a toast. `path`: the note or file it is about, which it opens; `failed`: it says what didn't work. Needs `atomd.toast.show`. */
+const notify = (message: string, opts: { path?: string; failed?: boolean } = {}) => post("atomd.toast.show", { message, ...opts });
+
+/** A toast with a button, `action` its title ("Try again"): resolves once it went, true if it was pressed. Needs `atomd.toast.show`. */
+const offer = async (message: string, action: string, opts: { path?: string; failed?: boolean } = {}) =>
+  (await call("atomd.toast.show", { message, action, ...opts }, { timeout: 0 })) === true;
 
 /** Any file by its vault-relative path, as text (`base64`: as `data`); an
  * open document as the user sees it. Needs `atomd.vault.read`. */
@@ -154,7 +159,7 @@ const editFile = (path: string, edits: Edit[], ifHash?: string) =>
   call("atomd.vault.edit", ifHash ? { path, edits, ifHash } : { path, edits });
 
 /** Adds `text` at the end of a text file without reading it back: lines
- * as they come, a log. Needs `atomd.vault.append` (API 2.5). */
+ * as they come, a log. Needs `atomd.vault.append` (API 2.7). */
 const appendFile = (path: string, text: string) => call("atomd.vault.append", { path, text });
 
 /** Rewrites a text file with `fn`, retrying a concurrent change up to three times. */
@@ -513,8 +518,9 @@ export class MenuItem {
   }
 }
 
-/** Sets one of your status bar items (up to 4, by `id`; without one, your first), or removes it with null. Needs `atomd.statusBar.set`. */
-const setStatus = (text: string | null, opts: { id?: string; tooltip?: string; icon?: IconName } = {}) =>
+/** Sets one of your status bar items (up to 4, by `id`; without one, your first), or removes it with null. `path`: the
+ * file you are at work on, which phones show it with. Needs `atomd.statusBar.set`. */
+const setStatus = (text: string | null, opts: { id?: string; tooltip?: string; icon?: IconName; path?: string } = {}) =>
   post("atomd.statusBar.set", text === null ? { id: opts.id, text: null } : { text, ...opts });
 
 /** Hears the user press one of your status bar items (`id` its own; none for the item set without one). */
@@ -974,7 +980,7 @@ const chat = (messages: ChatMessage[], opts: ChatOptions = {}) =>
 /** A reply on its way: `onText` gets each piece; `done` the whole of it; `cancel()` stops it. */
 export type ChatStream = { id: number; done: Promise<ChatReply>; cancel(): Promise<void> };
 
-/** Like `chat`, the reply passed on as it is written. */
+/** Like `chat`, the reply passed on as it is written: resolves as it starts, await its `done` for the whole reply. */
 async function chatStream(messages: ChatMessage[], onText: (piece: string) => void, opts: ChatOptions = {}): Promise<ChatStream> {
   let id = -1;
   const early: [string, any][] = [];
@@ -1211,9 +1217,49 @@ const onStorageChanged = (fn: (change: { scope: "vault"; keys: string[] }) => vo
 
 // --- Files of its own folder: they may take minutes, so nothing times out ----
 
-/** Downloads `url` into its folder at `to`. Needs `atomd.data.download` and `url`'s host in `network`. */
-const download = (url: string, to: string, options: { sha256?: string; headers?: Record<string, string> } = {}) =>
-  call("atomd.data.download", { url, to, ...options }, { timeout: 0 });
+/** How a download goes: the headers it sends, the file it expects, who hears of its progress and what stops it. */
+export type DownloadOptions = {
+  sha256?: string; headers?: Record<string, string>;
+  /** Bytes so far, and in all once it can be told (of parts, about as many). */
+  onProgress?: (received: number, total: number | null) => void;
+  /** Aborted: the download rejects with `ERR_CANCELLED` and leaves no file. Needs `atomd.data.cancelDownload`. */
+  signal?: AbortSignal;
+};
+
+/** A piece of a file sent in many: its bytes `range` of `url` (from, up to), or all of it; with `key`, encrypted (AES-128-CBC)
+ * by the 16 bytes at the key's `url`, starting from `iv` (32 hex digits). */
+export type DownloadPart = { url: string; range?: [number, number]; key?: { url: string; iv: string } };
+
+/** Downloads `from` into its folder at `to`: one address, or the parts of one file, joined in their order.
+ * Needs `atomd.data.download` and every address's host in `network`. */
+async function download(from: string | DownloadPart[], to: string, options: DownloadOptions = {}) {
+  const { onProgress, signal, ...asked } = options;
+  if (signal?.aborted) throw new Error("ERR_CANCELLED: The download was cancelled.");
+  const off = onProgress && host.on<{ to: string; received: number; total: number | null }>("atomd.data.progress",
+    (e) => { if (e.to === to) onProgress(e.received, e.total); });
+  const stop = () => { void call("atomd.data.cancelDownload", { to }); };
+  signal?.addEventListener("abort", stop);
+  try {
+    const what = typeof from === "string" ? { url: from } : { parts: from };
+    return await call("atomd.data.download", { ...what, to, ...asked, progress: !!onProgress }, { timeout: 0 });
+  } finally {
+    off?.();
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/** Writes the MP4 `to` of tracks taken from MP4 and TS files of its folder, nothing encoded anew;
+ * `cover`: a JPEG or PNG there, shown before it plays. Needs `atomd.media.write`. */
+const writeMedia = (to: string, tracks: { from: string; kind: "video" | "audio" }[], opts: { cover?: string } = {}) =>
+  call("atomd.media.write", { to, tracks, ...opts }, { timeout: 0 });
+
+/** Opens the web page `url` where no one sees it and gives its HTML once its own scripts drew it: as soon as
+ * `ready` (a JavaScript expression) is true there, else once its text settles, at the latest after `timeout`
+ * milliseconds (15,000), `ready` then false. While `show` (another expression) is true the user sees the page and
+ * does what it asks; time stands still. It has the cookies of atomd's web views. `userAgent`: `desktop`, `mobile` or a
+ * whole one. Needs `atomd.web.render` and the page's host in `network`. */
+const renderPage = (url: string, options: { ready?: string; show?: string; userAgent?: string; timeout?: number } = {}) =>
+  call("atomd.web.render", { url, ...options }, { timeout: 0 });
 
 /** Unpacks the zip `from` of its folder into `to`. Needs `atomd.data.unzip`. */
 const unzip = (from: string, to: string, include?: string[]) =>
@@ -1314,6 +1360,12 @@ export const storage = {
 /** Files of its own folder, from the network, an archive or the user. */
 export const data = { download, unzip, pick: pickFiles };
 
+/** Audio and video files of its folder. */
+export const media = { write: writeMedia };
+
+/** Pages of the web, drawn as a browser draws them. */
+export const web = { render: renderPage };
+
 /** The document open in the editor. */
 export const editor = {
   read: readEditor, insert: insertAtCursor, replaceSelection, edit: transaction, replaceMark,
@@ -1341,7 +1393,7 @@ export const settings = { get: getSettings, set: setSetting, onChanged: onSettin
 export const dialog = { prompt, confirm, pick, show: showModal };
 
 /** A short notice at the bottom of the window. */
-export const toast = { show: notify };
+export const toast = { show: notify, offer };
 
 /** Its item in the status bar. */
 export const statusBar = { set: setStatus, onPressed: onStatusPressed };

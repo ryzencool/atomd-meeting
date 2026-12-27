@@ -13,11 +13,17 @@ pressed:
 `&&`, `||`, `!`, `==`, `!=`, parentheses; values are keys, `'text'` or
 `"text"`, numbers, `true`, `false`, `null`. A key alone is true unless it
 is `false`, `null`, `0`, `""` or not set. A `when` that doesn't parse (or
-is longer than 500 characters) makes the manifest invalid.
+is longer than 4000 characters) makes the manifest invalid.
+
+`=~` says whether a text holds a match of a regular expression, given in
+quotes (`linkUrl =~ '^https://example\.com/watch/'`): the syntax is Rust's
+`regex`, without look-around and backreferences. In the JSON of the
+manifest a `\` is written twice.
 
 | Key | Value |
 |---|---|
-| `menu` | `palette` (quick open, a hotkey, the ribbon), `editor`, `file`, `files`, `tab`, `canvas`, `new`, `block`, `header` or `pdf` |
+| `menu` | `palette` (quick open, a hotkey, the ribbon), `editor`, `file`, `files`, `tab`, `canvas`, `new`, `block`, `header`, `pdf` or `link` |
+| `linkUrl` | in a `link` menu: the web link's address; `null` elsewhere |
 | `canvasTarget`, `canvasNodeType` | in a `canvas` menu: what it was opened on, `board`, `node` or `edge`, and the node's `type` (`text`, `file`, `link`, `group`); `null` elsewhere. `filePath` and the other file keys are the board's |
 | `pdfTarget` | on the bar over a PDF's page (`pdf` menu): `words` (words chosen) or `region` (a region framed); `null` elsewhere. `filePath` and the other file keys are the PDF's |
 | `leafView` | in a `tab` menu and the note header's buttons: what the tab or page shows: `markdown`, `table`, `code`, `empty`, a panel (`core:backlinks`) or a plugin's view (`<plugin>:<view>`); `null` elsewhere. A note's tab also sets `filePath` and the other file keys |

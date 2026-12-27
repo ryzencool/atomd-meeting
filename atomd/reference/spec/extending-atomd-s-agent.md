@@ -84,8 +84,8 @@ agent.onCommand("review", async (args, { chat }) => { await agent.send(chat, `Re
   `session_compact {summary, tokensBefore, fromPlugin}`,
   `model_select {model, previous, source}` (to the chat whose model it is;
   `chat` empty when a plugin set the model new chats start with).
-- **Cards.** A tool's `ui` (a UI spec, as `.ui.json` holds: `{root,
-  elements}`; 256 KB at most) is drawn on its card above the text, and
+- **Cards.** A tool's `ui` (a UI spec: `{root, elements}`; 256 KB
+  at most) is drawn on its card above the text, and
   kept in the chat. Plugins' agents send it in a `tool` update alike.
 - **Providers** (pi's `registerProvider`). `agentProviders` (8 a plugin,
   64 models each) lists models atomd's agent may use: they join the
