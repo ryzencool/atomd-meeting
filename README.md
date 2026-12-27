@@ -16,6 +16,8 @@ with what you could say now. [简体中文](README.zh-CN.md)
   and the last words heard as a subtitle (press it for the whole
   transcript). Wide, the meeting runs in rows beside the model's cards.
   Scrolled up, it stays where you are until you go back to the latest.
+- What you could say comes with each part of the meeting, and at once
+  when the others ask something, name you, or you mark the moment.
 - From the card's bar: **write a note** or **ask AI** about the meeting
   ("what SLA did they just say?"). **Mark this moment** with the card's
   button or Ctrl-Option-M from any app.
@@ -23,6 +25,9 @@ with what you could say now. [简体中文](README.zh-CN.md)
   end the note gets the audio, the summary, decisions, action items as
   tasks, open questions, follow-ups, the meeting's parts with their
   times, your notes and marks, and your questions with their answers.
+- **Summarize this meeting again** does it over in the open file from
+  its transcript, in place of the summary there: for a meeting that ended
+  without one.
 - Settings: the speech language, how often the card updates, a line
   about you and the names and terms of your meetings, which the model
   uses.
@@ -37,6 +42,18 @@ Calls are noticed on macOS 14+; elsewhere, start it yourself.
 atomd plugin check --fix --json
 atomd plugin test
 atomd plugin build --out ./dist
+~~~
+
+When the model reads and what it is sent is in `src/strategy.ts`,
+`src/reader.ts` and `src/assist.ts`. Replay a meeting against them
+([Bun](https://bun.sh)), and see each read, what it was sent and what
+came of it:
+
+~~~sh
+bun evals/run.mjs                       # a made-up meeting, a model of rules
+bun evals/run.mjs --url http://localhost:11434/v1 --model qwen3
+bun evals/run.mjs --command "claude -p --model haiku"
+bun evals/run.mjs path/to/meeting.md --url … --model …   # one of yours: the model is sent it
 ~~~
 
 Push a tag equal to the version in `manifest.json` and `nsh.json` to

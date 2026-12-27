@@ -1,6 +1,8 @@
-import { expect, test } from "nsh/test";
-import { messages, needsSetup, NEW_MAX, parse, question, transcript } from "./src/assist";
-import { lineMd, meetingMd, partsMd } from "./src/note";
+import { expect, open, test } from "nsh/test";
+import { fakeAtomd } from "./atomd/test";
+import en from "./i18n/en.json";
+import { needsSetup, NEW_MAX, parse, partMessages, question, transcript } from "./src/assist";
+import { lineMd, meetingMd, place, type Titles, type Written } from "./src/note";
 import { clock, whoOf } from "./src/protocol";
 
 test("reads the model's answer in lines, as it comes, or as JSON", () => {
@@ -22,20 +24,20 @@ test("knows when the model needs setting up", () => {
   expect(needsSetup({ code: "ERR_PROVIDER", message: "answered 500" })).toBe(false);
 });
 
-test("sends the summary so far and only the newest of what was said", () => {
-  const long = "x".repeat(NEW_MAX + 500);
-  const [system, user] = messages("繁體中文", "Earlier.", long, false);
+const told = (language: string, me = "", terms = "") => ({ language, about: { me, terms } });
+
+test("sends the summary so far, what was suggested, and no more than a read holds", () => {
+  const [system, user] = partMessages(told("繁體中文"), { summary: "Earlier.", given: ["Ask who owns it"], heard: "x".repeat(NEW_MAX + 500) });
   expect(system.role).toBe("system");
   expect(system.content.includes("Write in 繁體中文")).toBe(true);
-  expect(user.content.startsWith("Summary so far:\nEarlier.\n\nNew transcript:\n…")).toBe(true);
-  expect(user.content.length < NEW_MAX + 200).toBe(true);
-  expect(messages("English", "", "hi", true)[0].content.includes("action item")).toBe(true);
-  // What the user said about themselves and their words, and the parts at the end.
-  const [sys, msg] = messages("English", "", "hi", true, { me: "I run sales", terms: "Acme" }, "[00:00–01:00] Pricing: discount agreed");
+  expect(user.content.startsWith("Summary so far:\nEarlier.\n\nAlready suggested")).toBe(true);
+  expect(user.content.includes("- Ask who owns it\n\nNew transcript:\n…")).toBe(true);
+  expect(user.content.length < NEW_MAX + 300).toBe(true);
+  // What the user said about themselves and their words.
+  const [sys, msg] = question(told("English", "I run sales", "Acme"), "", "hi", "What SLA?");
   expect(sys.content.includes("About the user: I run sales")).toBe(true);
   expect(sys.content.includes("Acme")).toBe(true);
-  expect(msg.content.includes("Pricing: discount agreed")).toBe(true);
-  expect(question("English", "", "hi", "What SLA?")[1].content.endsWith("Question: What SLA?")).toBe(true);
+  expect(msg.content.endsWith("Question: What SLA?")).toBe(true);
 });
 
 test("tells who said what, and the user's own notes", () => {
@@ -56,14 +58,37 @@ test("tells who said what, and the user's own notes", () => {
 test("writes the meeting into its note, tasks as tasks", () => {
   const start = meetingMd({ date: "2026-12-24", time: "14:30", app: "Zoom", title: "Meeting", transcript: "Transcript" });
   expect(start.startsWith("---\ndate: 2026-12-24\ntime: \"14:30\"\napp: \"Zoom\"\ntags: [meeting]\n---\n\n# Meeting 2026-12-24 14:30 · Zoom\n\n## Transcript\n")).toBe(true);
-  const take = { topic: "Pricing", gist: "Discount agreed.", points: ["10%"], suggestions: [], summary: "", decisions: [], todos: [] };
-  const words = { summary: "Summary", decisions: "Decisions", todos: "Action items", open: "Open", next: "Next", parts: "Parts", mine: "Mine", answers: "Questions", question: "Q", answer: "A", mark: "⭐", note: "✎" };
-  const md = partsMd({
-    embed: "![[a.m4a]]", summary: "We agreed.", decisions: ["Ship"], todos: ["Li — plan"], open: [], next: [],
-    chapters: [{ from: "00:00", to: "05:00", take }], mine: [{ at: "01:00", ms: 60000, text: "check", kind: "mark" }],
-    answers: [{ id: 1, at: "02:00", question: "SLA?", text: "99.9%", thinking: false }], words,
-  });
-  expect(md).toBe("## Summary\n\n![[a.m4a]]\n\nWe agreed.\n\n### Decisions\n\n- Ship\n\n### Action items\n\n- [ ] Li — plan\n\n## Parts\n\n### 00:00–05:00 Pricing\n\nDiscount agreed.\n\n- 10%\n\n## Mine\n\n- `01:00` ⭐ check\n\n## Questions\n\n**Q** `02:00` SLA?\n\n**A** 99.9%\n\n");
+  const md = place(start, { ...WRITTEN, embed: "![[a.m4a]]" }, TITLES);
+  expect(md.startsWith(start.slice(0, start.indexOf("## Transcript")))).toBe(true);
+  expect(md.slice(md.indexOf("## "))).toBe("## Summary\n\n![[a.m4a]]\n\nWe agreed.\n\n### Decisions\n\n- Ship\n\n### Action items\n\n- [ ] Li — plan the launch\n\n## Parts\n\n### 00:00–05:00 Pricing\n\nDiscount agreed.\n\n- 10%\n\n## Mine\n\n- `01:00` ⭐ check\n\n## Questions\n\n**Q** `02:00` SLA?\n\n**A** 99.9%\n\n## Transcript\n\n");
+});
+
+const TITLES: Titles = {
+  summary: ["Summary", "摘要"], parts: ["Parts", "章节"], mine: ["Mine"], answers: ["Questions"], transcript: ["Transcript", "转写"],
+  me: ["Me", "我"], them: ["Them", "对方"],
+};
+const WRITTEN: Written = {
+  embed: "", summary: "We agreed.", decisions: ["Ship"], todos: ["Li — plan the launch"], open: [], next: [],
+  chapters: [{ from: "00:00", to: "05:00", take: { topic: "Pricing", gist: "Discount agreed.", points: ["10%"] } }],
+  mine: [{ at: "01:00", ms: 60000, text: "check", kind: "mark" }],
+  answers: [{ id: 1, at: "02:00", question: "SLA?", text: "99.9%", thinking: false }],
+  words: { summary: "Summary", decisions: "Decisions", todos: "Action items", open: "Open", next: "Next", parts: "Parts", mine: "Mine", answers: "Questions", question: "Q", answer: "A", mark: "⭐", note: "✎" },
+};
+
+test("a meeting written again takes the place of what was there, and only that", () => {
+  const said = "- `00:01` **Them**：Summary of $& and $1\n- `00:02` **Me**：ok\n";
+  const before = "---\ndate: 2026-12-24\n---\n\n# Meeting\n\n## Agenda\n\nMine to keep.\n\n## 摘要\n\n![[a.m4a]]\n\nOld.\n\n### Tasks\n\n- [x] Li — plan the launch @done\n- [ ] Old one\n- [x] Call Bo\n\n## 章节\n\n### 00:00–00:02 Old\n\n## Mine\n\n- `00:01` ✎ edited by hand\n\n## Transcript\n\n" + said;
+  const once = place(before, WRITTEN, TITLES);
+  // Its own sections, audio, and the state of a task stay; the old summary and parts go.
+  for (const kept of ["Mine to keep.", "![[a.m4a]]", "- [x] Li — plan the launch @done", "- [x] Call Bo", "edited by hand", "We agreed.", said]) expect(once.includes(kept)).toBe(true);
+  for (const gone of ["摘要", "章节", "Old.", "Old one", "00:00–00:02 Old", "⭐ check"]) expect(once.includes(gone)).toBe(false);
+  expect(place(once, WRITTEN, TITLES)).toBe(once);
+  // One that atomd ended in the middle of: nothing above what was said yet.
+  const bare = "# Meeting\n\n## Transcript\n\n" + said;
+  const first = place(bare, WRITTEN, TITLES);
+  expect(first.startsWith("# Meeting\n\n## Summary\n\nWe agreed.")).toBe(true);
+  expect(first.endsWith("## Transcript\n\n" + said)).toBe(true);
+  expect(place(first, WRITTEN, TITLES)).toBe(first);
 });
 
 test("shows the time", () => {
@@ -95,4 +120,89 @@ test("a call is over once no app has taken input for a while", () => {
   expect(calls.over(1_000 + OVER_MS - 1)).toBe(false);
   calls.see([app("us.zoom.xos", false, true)], 5_000);
   expect(calls.over(1_000 + OVER_MS)).toBe(true);
+});
+
+// ------------------------------------------------------------ in atomd
+
+const FILE = "Meetings/2026-12-24 14-30 Meeting.md";
+/** atomd with a model: `reply` answers what it is sent, as a stream. */
+function withModel(files: Record<string, string>, reply: (sent: string) => string) {
+  const sent: string[] = [];
+  let id = 0;
+  const waiting: { id: number; text: string }[] = [];
+  const none = () => null;
+  const atomd = fakeAtomd(files, {
+    i18n: { en }, locale: "en",
+    handlers: {
+      "atomd.ai.chat": ({ messages }: { messages: { content: string }[] }) => {
+        sent.push(messages[1].content);
+        waiting.push({ id: ++id, text: reply(messages[1].content) });
+        return { id };
+      },
+      "atomd.ai.cancel": none, "atomd.audio.listApps": () => [], "atomd.notifications.close": none, "atomd.notifications.show": none,
+      "atomd.view.open": () => ({ leaf: "leaf-1" }), "atomd.view.popOut": none, "atomd.vault.setFrontmatter": none,
+      "atomd.recording.listSources": () => ["mic", "both"],
+      "atomd.recording.start": () => ({ session: 1, model: "m", source: "both" }),
+      "atomd.recording.stop": () => ({ segments: [] }),
+    } as never,
+  });
+  /** The model answers what it was sent. */
+  const answer = async (app: Awaited<ReturnType<typeof open>>) => {
+    for (const { id, text } of waiting.splice(0)) await app.host.send("atomd.ai.done", { id, text, model: "m" });
+  };
+  return { atomd, sent, answer };
+}
+
+const said = "## Transcript\n\n- `00:05` **Them**：We ship on March 12.\n- `00:09` **Me**：Agreed.\n";
+
+test("summarizes again the meeting in the open file, once however often", async () => {
+  const { atomd, sent, answer } = withModel({ [FILE]: "---\ndate: 2026-12-24\n---\n\n# Meeting\n\n" + said, "Other.md": "# Other\n\nText.\n" },
+    () => "TOPIC: Launch\nDECISION: Ship on March 12\nTODO: Li — write the plan\nSUMMARY: The launch is set.\nPART: 00:05 | Date | March 12.");
+  using app = await open("./App.tsx", { host: atomd.host });
+  const run = async () => {
+    await atomd.command(app, "meeting.resummarize", { path: FILE });
+    await app.waitUntil(() => sent.length > 0);
+    await answer(app);
+    await app.waitUntil(() => atomd.notices.some((n) => JSON.stringify(n).includes("summarized again")));
+    atomd.notices.length = sent.length = 0;
+    return atomd.notes.get(FILE)!;
+  };
+  const once = await run();
+  expect(once).toBe("---\ndate: 2026-12-24\n---\n\n# Meeting\n\n## Summary\n\nThe launch is set.\n\n### Decisions\n\n- Ship on March 12\n\n### Action items\n\n- [ ] Li — write the plan\n\n## Parts\n\n### 00:05–00:09 Date\n\nMarch 12.\n\n" + said);
+  expect(await run()).toBe(once);
+  // A file that is no meeting is left alone.
+  await atomd.command(app, "meeting.resummarize", { path: "Other.md" });
+  await app.waitUntil(() => atomd.notices.length > 0);
+  expect(JSON.stringify(atomd.notices).includes("no meeting transcript")).toBe(true);
+  expect([atomd.notes.get("Other.md"), sent.length]).toEqual(["# Other\n\nText.\n", 0]);
+});
+
+test("a meeting from its start to its file: a question answered at once, the end from all that was said", async () => {
+  const { atomd, sent, answer } = withModel({}, (s) =>
+    s.includes("The last words:") ? "SAY: Friday works for us" : s.includes("The whole transcript:")
+      ? "TOPIC: Launch\nDECISION: Ship on March 12\nSUMMARY: The launch is set." : "TOPIC: Dates\nGIST: g\nSUMMARY: s");
+  using app = await open("./App.tsx", { host: atomd.host, clock: {} });
+  const cards = (kind: string) => atomd.panelPosts.map((p) => p.data as { kind: string; say?: { texts: string[] }; head?: { state: string } }).filter((d) => d.kind === kind);
+  await atomd.command(app, "meeting.start");
+  await app.waitUntil(() => cards("head").at(-1)?.head?.state === "recording");
+  await app.host.send("atomd.voice.final", { session: 1, segment: { text: "Can you send the plan by Friday?", endMs: 5_000, from: "system" } });
+  expect(sent.length).toBe(1);
+  expect(sent[0].endsWith("[00:05] THEM: Can you send the plan by Friday?")).toBe(true);
+  await answer(app);
+  expect(cards("say").at(-1)?.say?.texts).toEqual(["Friday works for us"]);
+  // The part, once it is due and nobody speaks.
+  await app.clock!.runFor(25_000);
+  expect(sent.length).toBe(2);
+  expect(sent[1].includes("- Friday works for us\n\nNew transcript:")).toBe(true);
+  await answer(app);
+  await app.host.send("atomd.voice.final", { session: 1, segment: { text: "Yes, on Friday.", endMs: 32_000, from: "mic" } });
+  await atomd.command(app, "meeting.stop");
+  await app.waitUntil(() => sent.length === 3);
+  expect(sent[2].includes("[00:05] THEM: Can you send the plan by Friday?\n[00:32] ME: Yes, on Friday.")).toBe(true);
+  await answer(app);
+  await app.waitUntil(() => cards("head").at(-1)?.head?.state === "idle");
+  const [md] = [...atomd.notes.values()];
+  expect(md.includes("## Summary\n\nThe launch is set.\n\n### Decisions\n\n- Ship on March 12\n\n## Parts\n\n### 00:05–00:05 Dates")).toBe(true);
+  expect(md.includes("## Transcript\n\n- `00:05` **Them**：Can you send the plan by Friday?\n- `00:32` **Me**：Yes, on Friday.\n")).toBe(true);
+  expect(cards("say").at(-1)?.say?.texts).toEqual([]);
 });

@@ -20,7 +20,7 @@ import type { ViewHeader } from "../atomd/api";
 import { Button, uiText } from "../atomd/panel";
 import {
   type Answer, type Ask, blankHeard, clock, head as blankHead, type Head, type Heard, type Line, type Part, type PartTake,
-  type Past, type Show,
+  type Past, type Say, type Show,
 } from "../src/protocol";
 
 import askIcon from "./icons/ask.svg";
@@ -52,6 +52,8 @@ const head = signal<Head>(blankHead());
 const parts = signal<Part[]>([]);
 const open = signal<Line[]>([]);
 const answers = signal<Answer[]>([]);
+/** What to say now, whichever read brought it. */
+const toSay = signal<Say>({ texts: [] });
 const past = signal<Past[]>([]);
 const elapsed = signal(0);
 const level = signal(0);
@@ -73,6 +75,7 @@ panel.onPluginMessage<Show>((m) => {
       parts.set(m.parts);
       open.set(m.open);
       answers.set(m.answers);
+      toSay.set(m.say);
       past.set(m.past);
       elapsed.set(m.elapsedMs);
       partial.set(m.partial);
@@ -80,6 +83,7 @@ panel.onPluginMessage<Show>((m) => {
       return;
     case "head": return head.set(m.head);
     case "open": return open.set(m.open);
+    case "say": return toSay.set(m.say);
     case "past": return past.set(m.past);
     case "tick":
       elapsed.set(m.elapsedMs);
@@ -121,7 +125,7 @@ const now = computed<{ part: Part; take: PartTake } | null>(() => {
   const all = parts();
   for (let i = all.length - 1; i >= 0; i--) {
     const take = all[i].take;
-    if (take && (take.suggestions.length || take.points.length || take.gist)) return { part: all[i], take };
+    if (take && ((all[i].final && take.suggestions.length) || take.points.length || take.gist)) return { part: all[i], take };
   }
   return null;
 });
@@ -324,23 +328,39 @@ function Points(props: { items: string[]; todo?: boolean }) {
   );
 }
 
-/** What the model made of a part: its gist, what to say, the points; at the
- * end the whole meeting. */
+/** What the user could say now, but what they put away. */
+const saying = computed(() => toSay().texts.filter((s) => !hidden()[s]));
+const anySaying = computed(() => saying().length > 0);
+
+function Saying() {
+  return () => {
+    const texts = saying();
+    if (!texts.length) return null;
+    return (
+      <View class="gap-1.5" testID="meeting-say">
+        <Label text={say("card.suggestions")} />
+        {texts.map((s) => <Suggestion text={s} final={false} />)}
+      </View>
+    );
+  };
+}
+
+/** What the model made of a part: its gist, the points; at the end the
+ * whole meeting, with the follow-ups. */
 function Take(props: { part: Part; take: PartTake | null }) {
   const p = props.part, k = props.take;
   const gist = p.final ? k?.summary || k?.gist : k?.gist;
-  const kept = () => (k?.suggestions ?? []).filter((s) => p.final || !hidden()[s]);
   return (
     <View class="gap-3">
       {gist ? <Text class="text-foreground" style={size(13, 20)} testID={p.final ? "meeting-summary" : undefined}>{gist}</Text> : null}
       {p.final && k?.decisions.length ? <View class="gap-1.5"><Label text={say("card.decisions")} /><Points items={k.decisions} /></View> : null}
       {p.final && k?.todos.length ? <View class="gap-1.5"><Label text={say("card.todos")} /><Points items={k.todos} todo /></View> : null}
-      {() => (kept().length ? (
+      {p.final && k?.suggestions.length ? (
         <View class="gap-1.5">
-          <Label text={p.final ? say("card.next") : say("card.suggestions")} />
-          {kept().map((s) => <Suggestion text={s} final={p.final} />)}
+          <Label text={say("card.next")} />
+          {k.suggestions.map((s) => <Suggestion text={s} final />)}
         </View>
-      ) : null)}
+      ) : null}
       {k?.points.length ? <View class="gap-1.5"><Label text={p.final ? say("card.open") : say("card.points")} /><Points items={k.points} /></View> : null}
     </View>
   );
@@ -601,17 +621,18 @@ function Compose() {
 
 // ------------------------------------------------------------ small
 
-/** Above what was said: the answer asked for, the newest card. */
+/** Above what was said: the answer asked for, what to say, the newest card. */
 function Pinned() {
   return () => {
     const a = answers().filter((x) => !shut()[x.id]).at(-1);
     const n = now();
     const busy = parts().some((p) => p.thinking && !p.take);
-    if (!a && !n && !busy) return null;
+    if (!a && !n && !busy && !anySaying()) return null;
     return (
       <View class="border-b border-border" style={{ maxHeight: Math.round(windowSize().height * 0.5) }}>
         <Scroll contentClass="gap-2 px-3 pb-3">
           {a ? <AnswerCard answer={() => a} /> : null}
+          <Saying />
           {n ? <TakeCard part={() => n.part} /> : busy ? (
             <View class="flex-row items-center gap-2 px-1 py-1">
               <Text class="text-muted-foreground" style={size(12)}>{say("card.thinking")}</Text>
@@ -658,6 +679,7 @@ function Wide() {
           right={() => (
             <View class="gap-3">
               <Each of={answers()} key={(a: Answer) => a.id}>{(a: () => Answer) => <AnswerCard answer={a} />}</Each>
+              <Saying />
               <Next />
             </View>
           )}

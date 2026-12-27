@@ -23,6 +23,11 @@
       {
         "id": "meeting.open-card",
         "title": "%command.openCard%"
+      },
+      {
+        "id": "meeting.resummarize",
+        "title": "%command.resummarize%",
+        "when": "documentExtension == 'md'"
       }
     ],
     "ribbon": [

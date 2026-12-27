@@ -22,15 +22,18 @@ export type PartTake = {
   gist: string;
   /** What is being discussed (the end: open questions). */
   points: string[];
-  /** What the user could say next (the end: follow-ups). */
+  /** What the user could say next: shown as `Say` (the end: follow-ups). */
   suggestions: string[];
   /** The whole meeting so far: shown on the end's part. */
   summary: string;
-  /** The end only: what was decided. */
+  /** What was decided (shown on the end's part). */
   decisions: string[];
-  /** The end only: who does what. */
+  /** Who does what (shown on the end's part). */
   todos: string[];
 };
+
+/** A stretch of the meeting on one topic, as the file has it. */
+export type Chapter = { from: string; to: string; take: Pick<PartTake, "topic" | "gist" | "points"> };
 
 export type Part = {
   id: number;
@@ -63,6 +66,10 @@ export type Head = {
   offer: Offer;
 };
 
+/** What the user could say now: the newest there is, whether a part's read
+ * or a question just asked brought it. */
+export type Say = { texts: string[] };
+
 /** A question the user asked the model during the meeting. */
 export type Answer = { id: number; at: string; question: string; text: string; thinking: boolean; error?: string };
 
@@ -71,11 +78,12 @@ export type Past = { path: string; title: string; when: number };
 
 /** Background → card. */
 export type Show =
-  | { kind: "all"; head: Head; parts: Part[]; open: Line[]; answers: Answer[]; elapsedMs: number; partial: Heard; past: Past[] }
+  | { kind: "all"; head: Head; parts: Part[]; open: Line[]; say: Say; answers: Answer[]; elapsedMs: number; partial: Heard; past: Past[] }
   | { kind: "head"; head: Head }
   | { kind: "part"; part: Part }
   | { kind: "drop"; id: number }
   | { kind: "open"; open: Line[] }
+  | { kind: "say"; say: Say }
   | { kind: "answer"; answer: Answer }
   | { kind: "past"; past: Past[] }
   | { kind: "tick"; elapsedMs: number; partial: Heard; level: number };
@@ -108,6 +116,12 @@ export function clock(ms: number): string {
   const two = (n: number) => String(n).padStart(2, "0");
   const h = Math.floor(s / 3600);
   return h ? `${h}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${two(Math.floor(s / 60))}:${two(s % 60)}`;
+}
+
+/** The milliseconds of `mm:ss` or `h:mm:ss`; null for anything else. */
+export function msOf(at: string): number | null {
+  if (!/^\d{1,4}(:\d\d){1,2}$/.test(at)) return null;
+  return at.split(":").reduce((sum, n) => sum * 60 + Number(n), 0) * 1000;
 }
 
 /** Who a recording's segment is from: its side (`from`, a recording of

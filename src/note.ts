@@ -4,9 +4,11 @@
 // end the meeting is written above that heading: the audio, the summary,
 // decisions, who does what (tasks), open questions, follow-ups, the parts
 // with their times, the user's own notes and marks, and the questions
-// they asked.
+// they asked. Later the lines can be read back (`linesOf`) and the meeting
+// written anew in its place (`place`).
 
-import type { Answer, Line, PartTake } from "./protocol";
+import { same } from "./memory";
+import { type Answer, type Chapter, type Line, msOf } from "./protocol";
 
 /** The note a meeting starts as. */
 export function meetingMd(m: { date: string; time: string; app: string | null; title: string; transcript: string }): string {
@@ -38,7 +40,7 @@ export type Written = {
   todos: string[];
   open: string[];
   next: string[];
-  chapters: { from: string; to: string; take: PartTake }[];
+  chapters: Chapter[];
   mine: Line[];
   answers: Answer[];
   words: Record<"summary" | "decisions" | "todos" | "open" | "next" | "parts" | "mine" | "answers" | "question" | "answer" | "mark" | "note", string>;
@@ -46,29 +48,112 @@ export type Written = {
 
 const list = (items: string[]) => items.map((x) => `- ${x}`).join("\n");
 
-/** What the meeting came to, above what was said. */
-export function partsMd(w: Written): string {
+/** The words the file's sections and speakers go by, in every language the
+ * plugin speaks: a meeting may have been written in another. */
+export type Titles = Record<"summary" | "parts" | "mine" | "answers" | "transcript" | "me" | "them", string[]>;
+
+/** What the meeting came to, section by section. `tasks` are todos as the
+ * file has them already, lines of their own. */
+function sections(w: Written, tasks: (todo: string) => string, kept: string[]): { summary: string; parts: string; mine: string; answers: string } {
   const out: string[] = [];
   const top = [w.embed, w.summary].filter(Boolean).join("\n\n");
   out.push(`## ${w.words.summary}\n\n${top ? top + "\n\n" : ""}`);
   if (w.decisions.length) out.push(`### ${w.words.decisions}\n\n${list(w.decisions)}\n\n`);
-  if (w.todos.length) out.push(`### ${w.words.todos}\n\n${w.todos.map((x) => `- [ ] ${x}`).join("\n")}\n\n`);
+  const todos = [...new Set([...w.todos.map(tasks), ...kept])];
+  if (todos.length) out.push(`### ${w.words.todos}\n\n${todos.join("\n")}\n\n`);
   if (w.open.length) out.push(`### ${w.words.open}\n\n${list(w.open)}\n\n`);
   if (w.next.length) out.push(`### ${w.words.next}\n\n${list(w.next)}\n\n`);
-  if (w.chapters.length) {
-    const parts = w.chapters.map(({ from, to, take }) => {
-      const head = `### ${from}–${to} ${take.topic}`.trimEnd();
-      return [head, take.gist, list(take.points)].filter(Boolean).join("\n\n");
-    });
-    out.push(`## ${w.words.parts}\n\n${parts.join("\n\n")}\n\n`);
+  const chapters = w.chapters.map(({ from, to, take }) =>
+    [`### ${from}–${to} ${take.topic}`.trimEnd(), take.gist, list(take.points)].filter(Boolean).join("\n\n"));
+  const mine = w.mine.map((l) => `- \`${l.at}\` ${l.kind === "mark" ? w.words.mark : w.words.note} ${l.text}`);
+  const answers = w.answers.map((a) => `**${w.words.question}** \`${a.at}\` ${a.question}\n\n**${w.words.answer}** ${a.text}`);
+  return {
+    summary: out.join(""),
+    parts: chapters.length ? `## ${w.words.parts}\n\n${chapters.join("\n\n")}\n\n` : "",
+    mine: mine.length ? `## ${w.words.mine}\n\n${mine.join("\n")}\n\n` : "",
+    answers: answers.length ? `## ${w.words.answers}\n\n${answers.join("\n\n")}\n\n` : "",
+  };
+}
+
+type Section = { title: string; text: string };
+
+/** The file cut at its `##` headings: what is before the first (title ""),
+ * then each with its heading. Put together again it is the file. */
+function cut(md: string): Section[] {
+  const out: Section[] = [{ title: "", text: "" }];
+  let fence = false;
+  for (const line of md.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
+    if (/^(```|~~~)/.test(line)) fence = !fence;
+    const title = fence ? null : /^##\s+(.+?)\s*$/.exec(line)?.[1];
+    if (title) out.push({ title, text: line });
+    else out[out.length - 1].text += line;
   }
-  if (w.mine.length) {
-    const lines = w.mine.map((l) => `- \`${l.at}\` ${l.kind === "mark" ? w.words.mark : w.words.note} ${l.text}`);
-    out.push(`## ${w.words.mine}\n\n${lines.join("\n")}\n\n`);
+  return out;
+}
+
+const SAID = /^- `([\d:]+)`\s+(.*)$/;
+
+/** Where what was said is: by its lines, else by its heading. */
+function transcriptAt(all: Section[], titles: Titles): number {
+  const named = (s: Section) => titles.transcript.includes(s.title);
+  const lined = (s: Section) => SAID.test(s.text.split("\n").slice(1).find((l) => l.trim()) ?? "") && !titles.mine.includes(s.title);
+  const both = all.findLastIndex((s) => named(s) && lined(s));
+  if (both >= 0) return both;
+  const i = all.findLastIndex(named);
+  return i >= 0 ? i : all.findLastIndex((s) => !!s.title && lined(s));
+}
+
+/** What was said, read back from a meeting's file; null when it has none.
+ * A speaker the user gave a name stays by that name. */
+export function linesOf(md: string, titles: Titles): Line[] | null {
+  const all = cut(md);
+  const at = transcriptAt(all, titles);
+  if (at < 0) return null;
+  const lines: Line[] = [];
+  for (const row of all[at].text.split("\n").slice(1)) {
+    const m = SAID.exec(row);
+    const ms = m && msOf(m[1]);
+    if (!m || ms === null) {
+      // A line the user broke in two.
+      if (row.trim() && lines.length) lines[lines.length - 1].text += " " + row.trim();
+      continue;
+    }
+    const line: Line = { at: m[1], ms, text: m[2].trim() };
+    const own = /^(⭐|✎)\s*(.*)$/u.exec(line.text);
+    const said = /^\*\*(.{1,40}?)\*\*\s*[：:]\s*(.*)$/.exec(line.text);
+    if (own) Object.assign(line, { kind: own[1] === "⭐" ? "mark" : "note", text: own[2] });
+    else if (said && titles.me.includes(said[1])) Object.assign(line, { who: "me", text: said[2] });
+    else if (said && titles.them.includes(said[1])) Object.assign(line, { who: "them", text: said[2] });
+    else if (said) line.text = `${said[1]}: ${said[2]}`;
+    if (line.text) lines.push(line);
   }
-  if (w.answers.length) {
-    const qa = w.answers.map((a) => `**${w.words.question}** \`${a.at}\` ${a.question}\n\n**${w.words.answer}** ${a.text}`);
-    out.push(`## ${w.words.answers}\n\n${qa.join("\n\n")}\n\n`);
-  }
-  return out.join("");
+  return lines.length ? lines : null;
+}
+
+/** The meeting's file with what it came to above what was said, in place
+ * of what a read before wrote there: once, however often it is done. The
+ * audio stays, tasks keep their state, and so do the user's notes, their
+ * questions and any section of their own. */
+export function place(md: string, w: Written, titles: Titles): string {
+  const all = cut(md);
+  const at = transcriptAt(all, titles);
+  const end = at < 0 ? all.length : at;
+  const above = all.slice(0, end), below = all.slice(end);
+  const ours = (s: Section) => titles.summary.includes(s.title) || titles.parts.includes(s.title);
+  const first = above.findIndex(ours);
+  const before = above.filter(ours).flatMap((s) => s.text.split("\n"));
+  const audio = before.filter((l) => /^!(\[\[.+\]\]|\[.*\]\(.+\))\s*$/.test(l));
+  const old = before.flatMap((l) => {
+    const m = /^\s*[-*] \[(.)\] (.*)$/.exec(l);
+    return m ? [{ line: l.trim(), done: m[1] !== " ", text: m[2] }] : [];
+  });
+  const task = (todo: string) => old.find((o) => same(o.text, todo))?.line ?? `- [ ] ${todo}`;
+  const done = old.filter((o) => o.done).map((o) => o.line);
+  const s = sections({ ...w, embed: [...new Set([...audio, w.embed].filter(Boolean))].join("\n\n") }, task, done);
+  const has = (names: string[]) => above.some((x) => names.includes(x.title));
+  const text = s.summary + s.parts + (has(titles.mine) ? "" : s.mine) + (has(titles.answers) ? "" : s.answers);
+  const i = first < 0 ? end : first;
+  const join = (some: Section[]) => some.filter((x) => !ours(x)).map((x) => x.text).join("");
+  const head = join(above.slice(0, i));
+  return (head && !head.endsWith("\n\n") ? head.trimEnd() + "\n\n" : head) + text + join(above.slice(i)) + below.map((x) => x.text).join("");
 }
