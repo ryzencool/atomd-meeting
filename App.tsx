@@ -13,7 +13,7 @@ import {
   recording, audio, notifications, voice,
 } from "./atomd";
 import "./atomd/assets";
-import { type About, messages, needsSetup, parse, question, transcript } from "./src/assist";
+import { type About, errorCode, errorText, messages, needsSetup, parse, question, transcript } from "./src/assist";
 import { Calls, listed } from "./src/calls";
 import { lineMd, meetingMd, partsMd } from "./src/note";
 import {
@@ -75,10 +75,15 @@ const showAll = () => post({ kind: "all", head, parts, open, answers, elapsedMs,
 const ON_TOP = { width: 380, height: 640 };
 
 /** The card, in a window of its own above the meeting when atomd may. */
-async function openCard(onTop: boolean) {
+async function openCard(onTop: boolean): Promise<string> {
   const { leaf } = (await call("atomd.view.open", { view: "card", focus: !onTop })) as { leaf: string };
-  if (!onTop) return;
-  // No window of its own here (a phone) or the user said no: the tab will do.
+  if (onTop) await popOut(leaf);
+  return leaf;
+}
+
+/** The card in a small window kept on top. No window of its own here (a
+ * phone) or the user said no: the tab will do. */
+async function popOut(leaf: string) {
   await call("atomd.view.popOut", { leaf, onTop: true, size: ON_TOP }).catch(() => {});
 }
 
@@ -87,11 +92,19 @@ async function lookBack() {
   try {
     const page = await vault.queryMarkdown({
       where: { folder: folder() },
-      select: ["path", "basename", "created"],
+      select: ["path", "basename", "created", "frontmatter"],
       sort: { field: "created", desc: true },
       limit: 8,
     });
-    past = page.rows.map((r) => ({ path: r.path, title: r.basename ?? r.path, when: r.created ?? 0 }));
+    past = page.rows.map((r) => {
+      const fm = (r.frontmatter ?? {}) as { topic?: unknown; time?: unknown };
+      const named = (r.basename ?? r.path).replace(/^\d{4}-\d{2}-\d{2} \d{2}-\d{2} ?/, "");
+      // Its topic, else a name the user gave it, else its time.
+      const title = typeof fm.topic === "string" && fm.topic ? fm.topic
+        : named && named !== t("note.title") ? named
+        : typeof fm.time === "string" ? fm.time : r.basename ?? r.path;
+      return { path: r.path, title, when: r.created ?? 0 };
+    });
     post({ kind: "past", past });
   } catch {
     // Not indexed yet: none shown.
@@ -101,6 +114,10 @@ async function lookBack() {
 // ------------------------------------------------------------ the meeting
 
 let rec: Recording | null = null;
+/** What the recording on records. */
+let recSource: Settings["source"] = "mic";
+/** The segments taken in, so the ones the end brings again aren't twice. */
+let heardKeys = new Set<string>();
 let stamp = "";
 let startedAt = 0;
 /** Lines heard but not yet in the note. */
@@ -146,8 +163,31 @@ function add(line: Line) {
 }
 
 function heardLine(text: string, endMs: number | undefined, from: unknown) {
+  const key = `${String(from ?? "")}|${endMs ?? ""}|${text}`;
+  if (heardKeys.has(key)) return;
+  heardKeys.add(key);
   const ms = endMs ?? elapsedMs;
-  add({ at: clock(ms), ms, text, who: whoOf(from) });
+  add({ at: clock(ms), ms, text, who: whoOf(from, recSource) });
+}
+
+/** `base.md`, else `base 2.md`, `base 3.md`…: the first not taken. */
+async function freePath(base: string): Promise<string> {
+  for (let n = 1; ; n++) {
+    const path = n === 1 ? `${base}.md` : `${base} ${n}.md`;
+    const taken = await vault.read(path).then(() => true, () => false);
+    if (!taken || n > 50) return path;
+  }
+}
+
+/** An error as the card says it: the host's code in the user's words. */
+function plain(e: unknown): string {
+  const code = errorCode(e);
+  const known: Record<string, string> = {
+    ERR_MIC_DENIED: "error.micDenied",
+    ERR_MIC_BUSY: "error.micBusy",
+    ERR_UNSUPPORTED: "error.unsupported",
+  };
+  return code && known[code] ? t(known[code]) : errorText(e);
 }
 
 /** The best this device records of what the user chose. */
@@ -166,7 +206,7 @@ async function start(app?: string) {
   const at = now();
   stamp = at.file;
   startedAt = Date.now();
-  const path = `${folder()}/${at.date} ${at.time.replace(":", "-")} ${t("note.title")}.md`;
+  const path = await freePath(`${folder()}/${at.date} ${at.time.replace(":", "-")} ${t("note.title")}`);
   unwritten = [];
   written = 0;
   mine = [];
@@ -185,11 +225,14 @@ async function start(app?: string) {
   showAll();
   try {
     await vault.create(path, { text: meetingMd({ date: at.date, time: at.time, app: app ?? null, title: t("note.title"), transcript: t("note.transcript") }) });
-    void openCard(true).catch(() => {});
-    rec = await recording.start({ source: await source(), lang: prefs.lang || undefined });
+    const leaf = await openCard(false).catch(() => null);
+    recSource = await source();
+    heardKeys = new Set();
+    rec = await recording.start({ source: recSource, lang: prefs.lang || undefined });
+    if (leaf) void popOut(leaf);
   } catch (e) {
     rec = null;
-    setHead({ state: "idle", error: String((e as Error).message ?? e) });
+    setHead({ state: "idle", error: plain(e) });
     return;
   }
   setHead({ state: "recording", note: path });
@@ -203,7 +246,7 @@ async function start(app?: string) {
   });
   rec.onPartial((text: string, from?: unknown) => {
     heardAt = Date.now();
-    partial = { text, who: whoOf(from) };
+    partial = { text, who: whoOf(from, recSource) };
     tick();
   });
   rec.onStatus((s) => {
@@ -216,7 +259,7 @@ async function start(app?: string) {
   });
   // Ended not by us (the status bar's dot, the time limit, a failure): wrap up all the same.
   rec.onEnded((e) => {
-    if (rec && head.state !== "ending") void finish(e.audio?.path ?? null, e.error?.message ?? null);
+    if (rec && head.state !== "ending") void finish(e.audio?.path ?? null, e.error ? plain(e.error) : null);
   });
   thinking = setInterval(() => {
     if (due(Date.now())) void think(false);
@@ -233,7 +276,7 @@ async function flush() {
     written += lines.filter((l) => !l.kind).length;
   } catch (e) {
     unwritten.unshift(...lines);
-    setHead({ error: String((e as Error).message ?? e) });
+    setHead({ error: plain(e) });
   }
 }
 
@@ -301,8 +344,7 @@ async function think(final: boolean) {
     post({ kind: "drop", id: part.id });
     open = [...lines, ...open];
     putOpen();
-    const err = e as { code?: string; message?: string };
-    setHead({ setup: needsSetup(err), error: needsSetup(err) ? null : String(err.message ?? e) });
+    setHead({ setup: needsSetup(e), error: needsSetup(e) ? null : plain(e) });
   } finally {
     reading = false;
   }
@@ -324,9 +366,8 @@ async function ask(q: string) {
     }, { model: prefs.model || undefined, temperature: 0.3, maxTokens: 500 });
     answer.text = (await stream.done).text.trim();
   } catch (e) {
-    const err = e as { code?: string; message?: string };
-    if (needsSetup(err)) setHead({ setup: true });
-    answer.error = String(err.message ?? e);
+    if (needsSetup(e)) setHead({ setup: true });
+    answer.error = needsSetup(e) ? t("card.setup") : plain(e);
   }
   answer.thinking = false;
   putAnswer(answer);
@@ -343,7 +384,6 @@ function mineLine(kind: "note" | "mark", text: string) {
 function mark() {
   const last = [...open].reverse().find((l) => !l.kind) ?? parts.at(-1)?.lines.at(-1);
   mineLine("mark", partial.text.trim() || last?.text || t("mark.moment"));
-  toast.show(t("mark.done"));
 }
 
 async function pause() {
@@ -370,7 +410,7 @@ async function stop() {
       if (s.text.trim()) heardLine(s.text.trim(), s.endMs, s.from);
     }
   } catch (e) {
-    error = String((e as Error).message ?? e);
+    error = plain(e);
   }
   await finish(audioPath, error);
 }
@@ -468,7 +508,7 @@ recording.onRecovered(async ({ path: audioPath }) => {
     await vault.process(path, (md) => md.replace(heading, section + heading));
     toast.show(t("recovered.done", { note: path.split("/").pop()!.replace(/\.md$/, "") }));
   } catch (e) {
-    toast.show(t("recovered.failed", { error: String((e as Error).message ?? e) }));
+    toast.show(t("recovered.failed", { error: plain(e) }));
   }
 });
 

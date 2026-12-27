@@ -253,8 +253,10 @@ export type ViewHeader = {
   crumbs?: { id?: string; label: string }[];
   /** A short line in the middle (what it is doing). */
   status?: string;
-  /** Buttons on the right, drawn as atomd's: at most 8. */
-  actions?: { id: string; icon: IconName; label?: string; tooltip?: string; active?: boolean; disabled?: boolean }[];
+  /** Buttons on the right, drawn as atomd's: at most 8. `tone: "danger"` draws one red (stop, delete). */
+  actions?: { id: string; icon: IconName; label?: string; tooltip?: string; active?: boolean; disabled?: boolean; tone?: "danger" }[];
+  /** Something is going on (recording, streaming): a red dot first. */
+  live?: boolean;
 };
 export type WorkspaceLeaf = { view: string; title: string | null; role: "document" | "companion"; pinned: boolean; fixed: boolean; shown: boolean; path?: string };
 export type WorkspaceState = {

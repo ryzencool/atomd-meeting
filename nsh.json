@@ -1,12 +1,11 @@
 {
   "build": 1,
   "capabilities": {
+    "clipboard": true,
     "host": [
-      "atomd.ai.*",
       "atomd.ai.cancel",
       "atomd.ai.chat",
       "atomd.audio.listApps",
-      "atomd.dialog.confirm",
       "atomd.notifications.close",
       "atomd.notifications.show",
       "atomd.panel.post",
@@ -18,7 +17,6 @@
       "atomd.recording.stop",
       "atomd.settings.get",
       "atomd.toast.show",
-      "atomd.ui.*",
       "atomd.vault.append",
       "atomd.vault.attach",
       "atomd.vault.create",
@@ -29,10 +27,10 @@
       "atomd.view.open",
       "atomd.view.popOut",
       "atomd.view.render",
+      "atomd.view.setHeader",
       "atomd.voice.transcribe",
       "atomd.workspace.openFile"
-    ],
-    "clipboard": true
+    ]
   },
   "entry": "App.tsx",
   "id": "dev.atomd.plugin.meeting",

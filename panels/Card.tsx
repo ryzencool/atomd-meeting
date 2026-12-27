@@ -11,11 +11,12 @@
 // alone; a word heard redraws the subtitle; the clock and the level their
 // own views.
 import { Clipboard, computed, effect, Image, mount, Scroll, signal, Text, token, View, windowSize } from "nsh";
-import { Input as BaseInput } from "nsh/base";
+import { Input as BaseInput, Tooltip } from "nsh/base";
 
 import type { JSX } from "nsh/jsx-runtime";
 
-import { t, app, panel } from "../atomd";
+import { t, app, panel, view } from "../atomd";
+import type { ViewHeader } from "../atomd/api";
 import { Button, uiText } from "../atomd/panel";
 import {
   type Answer, type Ask, blankHeard, clock, head as blankHead, type Head, type Heard, type Line, type Part, type PartTake,
@@ -30,12 +31,10 @@ import copyIcon from "./icons/copy.svg";
 import downIcon from "./icons/down.svg";
 import fileIcon from "./icons/file.svg";
 import markIcon from "./icons/mark.svg";
-import micIcon from "./icons/mic.svg";
 import pauseIcon from "./icons/pause.svg";
 import penIcon from "./icons/pen.svg";
 import playIcon from "./icons/play.svg";
 import sendIcon from "./icons/send.svg";
-import stopIcon from "./icons/stop.svg";
 
 // `<Each of key>`: the renderer's keyed rows (a global, as `If`).
 declare const Each: <T>(props: {
@@ -65,8 +64,6 @@ const hidden = signal<Record<string, boolean>>({});
 const copied = signal<string | null>(null);
 /** The answers the user put away. */
 const shut = signal<Record<number, boolean>>({});
-/** The whole transcript shown in the small card. */
-const transcriptOpen = signal(false);
 
 panel.onPluginMessage<Show>((m) => {
   if (!m || typeof m !== "object") return;
@@ -136,6 +133,15 @@ function Icon(props: { src: Asset; size?: number; color?: string }) {
   return <Image src={props.src} style={{ width: s, height: s, tintColor: token((props.color ?? "foreground") as "foreground") }} />;
 }
 
+/** The name of an icon's button, shown while the pointer rests on it. */
+function Tip(props: { text: string }) {
+  return (
+    <Tooltip class="bg-popover border border-border px-2 py-1" style={{ borderRadius: 6 }}>
+      <Text class="text-popover-foreground" style={size(12, 16)}>{props.text}</Text>
+    </Tooltip>
+  );
+}
+
 /** A square button of an icon, with its name for screen readers and hover. */
 function IconButton(props: { icon: Asset; label: string; onPress: () => void; color?: string; testID?: string }) {
   return (
@@ -145,7 +151,7 @@ function IconButton(props: { icon: Asset; label: string; onPress: () => void; co
       onPress={props.onPress}
       accessibilityLabel={props.label}
       role="button"
-      tooltip={props.label}
+      tooltip={<Tip text={props.label} />}
       testID={props.testID}
     >
       <Icon src={props.icon} color={props.color} />
@@ -170,74 +176,79 @@ function Who(props: { who?: Line["who"] }) {
   );
 }
 
+/** It listens: five bars that move with what it hears. */
+function Listening() {
+  const shape = [0.5, 0.8, 1, 0.7, 0.45];
+  return (
+    <View class="flex-row items-center justify-center gap-1 py-8" style={{ height: 72 }} accessibilityLabel={say("card.listening")}>
+      {() => {
+        const hearing = head().state === "recording" ? Math.min(1, level() * 3) : 0;
+        return shape.map((k) => (
+          <View class="bg-muted-foreground/50" style={{ width: 3, height: 4 + Math.round(hearing * k * 18), borderRadius: 2 }} />
+        ));
+      }}
+    </View>
+  );
+}
+
 // ------------------------------------------------------------ the bar
 
 /** The recording's dot: it swells with what it hears. */
-function Live() {
+/** Record and stop as Apple draws them: a red dot, a red square, in a ring. */
+function RoundButton(props: { kind: "record" | "stop"; label: string; onPress: () => void; big?: boolean; testID?: string }) {
+  const d = props.big ? 64 : 28;
+  const ring = props.big ? 3 : 2;
+  const inner = props.kind === "record" ? d - ring * 2 - (props.big ? 8 : 6) : Math.round(d * 0.36);
   return (
-    <View class="items-center justify-center" style={{ width: 14, height: 14 }}>
-      {() => {
-        const h = head();
-        const rec = h.state === "recording";
-        const d = rec ? 8 + Math.min(1, level() * 3) * 6 : 8;
-        return (
-          <View
-            class={rec ? "bg-destructive" : "bg-muted-foreground"}
-            style={{ width: d, height: d, borderRadius: d / 2, transitionProperty: "width, height", transitionDuration: 120 }}
-          />
-        );
-      }}
+    <View
+      class="items-center justify-center border-muted-foreground/30 active:opacity-70"
+      style={{ width: d, height: d, borderRadius: d / 2, borderWidth: ring, marginLeft: props.big ? 0 : 4 }}
+      onPress={props.onPress}
+      role="button"
+      accessibilityLabel={props.label}
+      tooltip={<Tip text={props.label} />}
+      testID={props.testID}
+    >
+      <View class="bg-destructive" style={{ width: inner, height: inner, borderRadius: props.kind === "record" ? inner / 2 : Math.max(2, inner * 0.22) }} />
     </View>
   );
 }
 
-function Bar() {
-  return (
-    <View class="flex-row items-center gap-2 border-b border-border pl-3 pr-1.5" style={{ height: 44 }}>
-      <Live />
-      <Text class="font-semibold text-foreground" style={{ ...size(14), fontVariant: ["tabular-nums"] }} testID="meeting-clock">
-        {() => {
-          const h = head();
-          return h.state === "ending" ? say("card.ending")
-            : h.state === "idle" ? say("card.ended")
-            : h.state === "starting" ? say("card.starting")
-            : h.state === "paused" ? say("card.paused", { time: clock(elapsed()) })
-            : clock(elapsed());
-        }}
-      </Text>
-      {() => (head().app ? <Text class="text-muted-foreground shrink line-clamp-1" style={size(12)}>{head().app}</Text> : null)}
-      <View class="flex-1" />
-      {() => {
-        const h = head();
-        const going = h.state === "recording" || h.state === "paused";
-        return (
-          <View class="flex-row items-center">
-            {going ? <IconButton icon={markIcon} label={say("card.mark")} onPress={() => ask({ do: "mark" })} testID="meeting-mark" /> : null}
-            {going ? (
-              <IconButton
-                icon={h.state === "paused" ? playIcon : pauseIcon}
-                label={h.state === "paused" ? say("card.resume") : say("card.pause")}
-                onPress={() => ask({ do: h.state === "paused" ? "resume" : "pause" })}
-                testID="meeting-pause"
-              />
-            ) : null}
-            {h.note ? <IconButton icon={fileIcon} label={say("card.note")} onPress={() => ask({ do: "note" })} /> : null}
-            {on() ? <IconButton icon={stopIcon} label={say("card.stop")} color="destructive" onPress={() => ask({ do: "stop" })} testID="meeting-stop" /> : null}
-            {h.state === "idle" ? <IconButton icon={micIcon} label={say("card.start")} onPress={() => ask({ do: "start" })} /> : null}
-          </View>
-        );
-      }}
-    </View>
-  );
-}
+/** The tab's bar is atomd's, as every tab's: beside the window's own
+ * buttons when the card is kept small on top, on Windows as on macOS.
+ * The card names what goes in it: the clock, the app it records, its buttons. */
+const header = computed((): ViewHeader | null => {
+  const h = head();
+  if (blank()) return null;
+  const going = h.state === "recording" || h.state === "paused";
+  const now = h.state === "ending" ? say("card.ending")
+    : h.state === "idle" ? say("card.ended")
+    : h.state === "starting" ? say("card.starting")
+    : h.state === "paused" ? say("card.paused", { time: clock(elapsed()) })
+    : clock(elapsed());
+  const actions: NonNullable<ViewHeader["actions"]> = [];
+  if (going) actions.push({ id: "mark", icon: "star", tooltip: say("card.mark") });
+  if (going) {
+    actions.push(h.state === "paused"
+      ? { id: "resume", icon: "play", tooltip: say("card.resume") }
+      : { id: "pause", icon: "pause", tooltip: say("card.pause") });
+  }
+  if (h.note) actions.push({ id: "note", icon: "file-text", tooltip: say("card.note") });
+  if (on()) actions.push({ id: "stop", icon: "square", tooltip: say("card.stop"), tone: "danger" });
+  if (h.state === "idle") actions.push({ id: "start", icon: "mic", tooltip: say("card.start") });
+  return { crumbs: [{ label: now }], status: h.app || undefined, actions, live: h.state === "recording" };
+});
+effect(() => void view.setHeader(header()).catch(() => {}));
+const PRESSED = new Set(["mark", "pause", "resume", "note", "stop", "start"]);
+view.onHeaderPressed((id) => { if (PRESSED.has(id)) ask({ do: id } as Ask); });
 
 // ------------------------------------------------------------ what asks for the user
 
 /** One line across the card: what needs the user now, and its actions. */
 function Notice(props: { text: string; tone?: "warn" | "plain"; children?: JSX.Element }) {
   return (
-    <View class={props.tone === "warn" ? "flex-row items-center gap-2 border-b border-border bg-destructive/10 px-3 py-2" : "flex-row items-center gap-2 border-b border-border bg-accent px-3 py-2"}>
-      <Text class="flex-1 text-foreground" style={size(13, 18)}>{props.text}</Text>
+    <View class={props.tone === "warn" ? "mx-3 mb-2 flex-row items-center gap-2 bg-destructive/10 pl-3 pr-1.5 py-1.5" : "mx-3 mb-2 flex-row items-center gap-2 bg-muted pl-3 pr-1.5 py-1.5"} style={{ borderRadius: 10, minHeight: 34 }}>
+      <Text class={props.tone === "warn" ? "flex-1 text-destructive" : "flex-1 text-muted-foreground"} style={size(12, 17)}>{props.text}</Text>
       {props.children}
     </View>
   );
@@ -270,13 +281,7 @@ function Notices() {
       );
     }
     if (h.quiet) out.push(<Notice text={say("card.quiet")} tone="warn" />);
-    if (h.setup) {
-      out.push(
-        <Notice text={say("card.setup")}>
-          <Button label={say("card.retry")} variant="ghost" onPress={() => ask({ do: "refresh" })} />
-        </Notice>,
-      );
-    }
+    if (h.setup) out.push(<Notice text={say("card.setup")} />);
     if (h.error) out.push(<Notice text={h.error} tone="warn" />);
     return out.length ? <View>{out}</View> : null;
   };
@@ -438,7 +443,7 @@ function OpenLines() {
     <View class="gap-2">
       {() => <Lines lines={open()} dim={false} />}
       <Partial />
-      {() => (!open().length && !partial().text && !parts().length && on() ? <Text class="text-muted-foreground" style={size(13)}>{say("card.silent")}</Text> : null)}
+      {() => (!open().length && !partial().text && !parts().length && on() ? <Listening /> : null)}
     </View>
   );
 }
@@ -450,38 +455,54 @@ function Next() {
     if (h.state === "idle" || h.setup) return null;
     const busy = parts().some((p) => p.thinking);
     const any = open().length > 0;
+    if (!busy && !any) return null;
     return (
       <View class="flex-row items-center gap-2">
-        <Text class="flex-1 text-muted-foreground" style={size(12)}>{busy ? say("card.thinking") : any ? say("card.soon") : say("card.waiting")}</Text>
+        <Text class="flex-1 text-muted-foreground" style={size(12)}>{busy ? say("card.thinking") : say("card.soon")}</Text>
         {h.state === "recording" && any && !busy ? <Button label={say("card.refresh")} variant="ghost" onPress={() => ask({ do: "refresh" })} /> : null}
       </View>
     );
   };
 }
 
-/** The last words heard, under "now" in the small card; pressed, the whole transcript. */
-function Subtitle() {
-  return () => {
-    const said = [...parts().flatMap((p) => p.lines), ...open()].slice(-2);
-    const p = partial();
-    if (!said.length && !p.text) return null;
+/** A line as a bubble: the user's on the right, the others' on the left;
+ * a note or a mark of the user's across the middle. */
+function Bubble(props: { line: Line; live?: boolean }) {
+  const l = props.line;
+  if (l.kind) {
     return (
-      <View class="gap-1 border-t border-border bg-sidebar px-3 py-2" onPress={() => transcriptOpen.set(true)} role="button" accessibilityLabel={say("card.transcript")}>
-        {said.map((l) => (
-          <View class="flex-row gap-1.5">
-            {l.kind ? <Icon src={l.kind === "mark" ? markIcon : penIcon} size={12} color="primary" /> : <Who who={l.who} />}
-            <Text class={l.kind ? "flex-1 text-primary line-clamp-1" : "flex-1 text-muted-foreground line-clamp-1"} style={size(12, 18)}>{l.text}</Text>
-          </View>
-        ))}
-        {p.text ? (
-          <View class="flex-row gap-1.5">
-            <Who who={p.who} />
-            <Text class="flex-1 text-foreground line-clamp-2" style={size(13, 19)}>{tail(p.text, 120)}</Text>
-          </View>
-        ) : null}
+      <View class="flex-row items-center justify-center gap-1.5 px-6 py-1">
+        <Icon src={l.kind === "mark" ? markIcon : penIcon} size={12} color="primary" />
+        <Text class="shrink text-primary" style={size(12, 17)}>{l.text}</Text>
       </View>
     );
-  };
+  }
+  const me = l.who === "me";
+  return (
+    <View class={me ? "items-end pl-10" : "items-start pr-10"}>
+      <View class={me ? "bg-primary px-3 py-1.5" : "bg-muted px-3 py-1.5"} style={{ borderRadius: 17, opacity: props.live ? 0.55 : 1 }}>
+        <Text class={me ? "text-primary-foreground" : "text-foreground"} style={size(14, 20)}>{props.live ? tail(l.text, 160) : l.text}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** Everything said, as bubbles, the words being said last. */
+function Talk() {
+  const key = (l: Line) => `${l.ms}|${l.kind ?? ""}|${l.text}`;
+  return (
+    <View class="gap-1.5 px-3 py-3" selectable>
+      <Each of={parts()} key={(p: Part) => p.id}>
+        {(p: () => Part) => <View class="gap-1.5">{p().lines.map((l) => <Bubble line={l} />)}</View>}
+      </Each>
+      <Each of={open()} key={key}>{(l: () => Line) => <Bubble line={l()} />}</Each>
+      {() => {
+        const p = partial();
+        return p.text ? <Bubble line={{ at: "", ms: 0, text: p.text, who: p.who }} live /> : null;
+      }}
+      {() => (!open().length && !partial().text && !parts().length && on() ? <Listening /> : null)}
+    </View>
+  );
 }
 
 // ------------------------------------------------------------ following the meeting
@@ -548,7 +569,7 @@ function Compose() {
     draft.set("");
   };
   const Tab = (p: { m: "note" | "ask"; icon: Asset; label: string }) => (
-    <View onPress={() => mode.set(p.m)} role="button" accessibilityLabel={p.label} tooltip={p.label}>
+    <View onPress={() => mode.set(p.m)} role="button" accessibilityLabel={p.label} tooltip={<Tip text={p.label} />}>
       {() => (
         <View class={mode() === p.m ? "items-center justify-center bg-background shadow-sm" : "items-center justify-center"} style={{ width: 28, height: 24, borderRadius: 6 }}>
           <Icon src={p.icon} size={14} color={mode() === p.m ? "foreground" : "muted-foreground"} />
@@ -563,8 +584,8 @@ function Compose() {
         <Tab m="ask" icon={askIcon} label={say("compose.ask")} />
       </View>
       <BaseInput
-        class="flex-1 h-8 px-2.5 rounded-(--radius-ui) border border-border text-foreground"
-        style={size(13, 18)}
+        class="flex-1 h-8 px-3 border border-border bg-background text-foreground"
+        style={{ ...size(13, 18), borderRadius: 16 }}
         value={draft()}
         placeholder={mode() === "note" ? say("compose.notePlaceholder") : say("compose.askPlaceholder")}
         returnKeyType="send"
@@ -578,81 +599,39 @@ function Compose() {
   );
 }
 
-// ------------------------------------------------------------ small: now
+// ------------------------------------------------------------ small
 
-function Now() {
-  return (
-    <View class="gap-4 p-3" selectable>
-      {() => {
-        const a = answers().filter((x) => !shut()[x.id]).at(-1);
-        return a ? <AnswerCard answer={() => a} /> : null;
-      }}
-      {() => {
-        const n = now();
-        const busy = parts().some((p) => p.thinking && !p.take);
-        if (!n) {
-          return (
-            <View class="gap-2 py-6 items-center">
-              <Text class="text-muted-foreground text-center" style={size(13)}>
-                {head().state === "idle" ? "" : busy ? say("card.thinking") : say("card.waiting")}
-              </Text>
+/** Above what was said: the answer asked for, the newest card. */
+function Pinned() {
+  return () => {
+    const a = answers().filter((x) => !shut()[x.id]).at(-1);
+    const n = now();
+    const busy = parts().some((p) => p.thinking && !p.take);
+    if (!a && !n && !busy) return null;
+    return (
+      <View class="border-b border-border" style={{ maxHeight: Math.round(windowSize().height * 0.5) }}>
+        <Scroll contentClass="gap-2 px-3 pb-3">
+          {a ? <AnswerCard answer={() => a} /> : null}
+          {n ? <TakeCard part={() => n.part} /> : busy ? (
+            <View class="flex-row items-center gap-2 px-1 py-1">
+              <Text class="text-muted-foreground" style={size(12)}>{say("card.thinking")}</Text>
             </View>
-          );
-        }
-        const p = n.part;
-        return (
-          <View class="gap-3">
-            <View class="gap-0.5">
-              <Text class="text-muted-foreground" style={size(11)}>{p.final ? say("card.end") : say("card.now")}</Text>
-              <Text class="font-semibold text-foreground" style={size(16, 22)}>{n.take.topic || say("card.part")}</Text>
-            </View>
-            <Take part={p} take={n.take} />
-          </View>
-        );
-      }}
-      {() => {
-        const before = parts().filter((p) => p.take && p !== now()?.part && !p.final);
-        if (!before.length) return null;
-        return (
-          <View class="gap-2">
-            <Label text={say("card.before")} />
-            {before.slice().reverse().map((p) => <TakeCard part={() => p} />)}
-          </View>
-        );
-      }}
-    </View>
-  );
-}
-
-function Transcript() {
-  return (
-    <View class="flex-1">
-      <View class="flex-row items-center gap-2 border-b border-border pl-3 pr-1.5" style={{ height: 36 }}>
-        <Text class="flex-1 font-medium text-foreground" style={size(13)}>{say("card.transcript")}</Text>
-        <IconButton icon={closeIcon} label={say("card.close")} onPress={() => transcriptOpen.set(false)} />
+          ) : null}
+        </Scroll>
       </View>
-      <Following watch={() => [open(), parts().length, partial().text]}>
-        <View class="gap-2 p-3">
-          <Each of={parts()} key={(p: Part) => p.id}>
-            {(p: () => Part) => <Lines lines={p().lines} dim />}
-          </Each>
-          <OpenLines />
-        </View>
-      </Following>
-    </View>
-  );
+    );
+  };
 }
 
 function Small() {
-  return () =>
-    transcriptOpen() ? <Transcript /> : (
-      <View class="flex-1">
-        <Scroll class="flex-1" contentClass="grow" testID="meeting-now">
-          <Now />
-        </Scroll>
-        <Subtitle />
-      </View>
-    );
+  return (
+    <View class="flex-1">
+      <Pinned />
+      <Following watch={() => [open(), parts().length, partial().text]} testID="meeting-now">
+        <Talk />
+      </Following>
+    </View>
+  );
 }
 
 // ------------------------------------------------------------ wide: rows
@@ -695,10 +674,14 @@ function Wide() {
 
 // ------------------------------------------------------------ none on
 
+/** The day of a meeting: today, yesterday, else its date. */
 function when(ms: number): string {
   if (!ms) return "";
-  // The day: a meeting's note names its time in its title.
   const d = new Date(ms);
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const ago = Math.round((day(new Date()) - day(d)) / 86_400_000);
+  if (ago === 0) return say("day.today");
+  if (ago === 1) return say("day.yesterday");
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
@@ -707,30 +690,17 @@ function Idle() {
     <View class="flex-1 bg-background">
       <Notices />
       <Scroll class="flex-1" contentClass="grow">
-        <View class="items-center gap-3 px-6 pt-10 pb-6">
-          <View
-            class="items-center justify-center bg-foreground active:translate-y-px"
-            style={{ width: 56, height: 56, borderRadius: 28 }}
-            onPress={() => ask({ do: "start" })}
-            role="button"
-            accessibilityLabel={say("card.start")}
-            testID="meeting-start"
-          >
-            <Icon src={micIcon} size={22} color="background" />
-          </View>
-          <Text class="font-medium text-foreground" style={size(14)}>{say("card.start")}</Text>
-          {() => (head().error ? <Text class="text-destructive text-center" style={size(12)}>{head().error}</Text> : null)}
+        <View class="items-center px-6 pt-12 pb-10">
+          <RoundButton kind="record" big label={say("card.start")} onPress={() => ask({ do: "start" })} testID="meeting-start" />
         </View>
         {() => {
           const list = past();
           if (!list.length) return null;
           return (
-            <View class="gap-1 px-3 pb-4">
-              <View class="px-2 pb-1"><Label text={say("card.past")} /></View>
-              {list.map((m) => (
-                <View class="flex-row items-center gap-3 px-2 hover:bg-accent" style={{ height: 36, borderRadius: 6 }}
-                  onPress={() => ask({ open: m.path })} role="button">
-                  <Icon src={fileIcon} size={14} color="muted-foreground" />
+            <View class="mx-3 mb-4 bg-muted/60 overflow-hidden" style={{ borderRadius: 12 }}>
+              {list.map((m, i) => (
+                <View class={i ? "flex-row items-center gap-3 border-t border-border px-3 hover:bg-accent" : "flex-row items-center gap-3 px-3 hover:bg-accent"}
+                  style={{ height: 40 }} onPress={() => ask({ open: m.path })} role="button">
                   <Text class="flex-1 text-foreground line-clamp-1" style={size(13)}>{m.title}</Text>
                   <Text class="text-muted-foreground" style={{ ...size(12), fontVariant: ["tabular-nums"] }}>{when(m.when)}</Text>
                 </View>
@@ -748,7 +718,6 @@ function Idle() {
 function Meeting() {
   return (
     <View class="flex-1 bg-background">
-      <Bar />
       <Notices />
       {() => (compact() ? <Small /> : <Wide />)}
       {() => (on() ? <Compose /> : null)}

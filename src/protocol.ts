@@ -110,7 +110,11 @@ export function clock(ms: number): string {
   return h ? `${h}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${two(Math.floor(s / 60))}:${two(s % 60)}`;
 }
 
-/** Who a recording's segment is from (`from`, a recording of both sources). */
-export function whoOf(from: unknown): Who | undefined {
-  return from === "mic" ? "me" : from === "system" ? "them" : undefined;
+/** Who a recording's segment is from: its side (`from`, a recording of
+ * both sources), else what was recorded (the others' sound alone is
+ * theirs; the microphone alone hears the whole room). */
+export function whoOf(from: unknown, source?: string): Who | undefined {
+  if (from === "mic") return "me";
+  if (from === "system") return "them";
+  return source === "system" ? "them" : undefined;
 }

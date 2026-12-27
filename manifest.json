@@ -170,11 +170,6 @@
   "name": "%plugin.name%",
   "version": "0.2.0",
   "grants": {
-    "host": [
-      "atomd.ai.*",
-      "atomd.ui.*",
-      "atomd.dialog.confirm"
-    ],
     "clipboard": true
   },
   "minApi": "2.5"

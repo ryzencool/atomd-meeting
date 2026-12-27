@@ -4,7 +4,7 @@ dist/
 *.secret
 *.nshpkg
 # Built panels (README)
-panels/*/
+panels/*/bundle.js*
 
 /bundle.js
 /bundle.js.map

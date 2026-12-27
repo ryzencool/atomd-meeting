@@ -135,6 +135,20 @@ function json(text: string): PartTake | null {
 }
 
 /** The model can't be used until the user sets it up: no model, no key, a key refused. */
-export function needsSetup(e: { code?: string; message?: string }): boolean {
-  return e.code === "ERR_NO_MODEL" || e.code === "ERR_NO_KEY" || / 40[13]\b/.test(e.message ?? "");
+/** A host error's code (`ERR_NO_MODEL`), from the error or its message. */
+export function errorCode(e: unknown): string | null {
+  const err = e as { code?: unknown; message?: unknown } | null;
+  if (typeof err?.code === "string" && err.code.startsWith("ERR_")) return err.code;
+  return /^(ERR_[A-Z_]+):/.exec(String(err?.message ?? e))?.[1] ?? null;
+}
+
+/** An error's message without the code before it, as people read it. */
+export function errorText(e: unknown): string {
+  const err = e as { message?: unknown } | null;
+  return String(err?.message ?? e).replace(/^ERR_[A-Z_]+:\s*/, "");
+}
+
+export function needsSetup(e: unknown): boolean {
+  const code = errorCode(e);
+  return code === "ERR_NO_MODEL" || code === "ERR_NO_KEY" || / 40[13]\b/.test(String((e as { message?: unknown })?.message ?? ""));
 }
