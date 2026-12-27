@@ -101,6 +101,19 @@ export class Reader {
     this.strategy.begin(deps.now());
   }
 
+  private text(lines: Line[]): string {
+    return transcript(lines, this.deps.told().called);
+  }
+
+  /** Who said some lines is known now: each as `to` has it, wherever it is. */
+  correct(to: Map<Line, Line[]>) {
+    const put = (lines: Line[]) => lines.flatMap((l) => to.get(l) ?? [l]);
+    this.whole &&= put(this.whole);
+    this.recent = put(this.recent);
+    for (const part of this.parts) part.lines = put(part.lines);
+    this.open = put(this.open);
+  }
+
   /** Something is being said, not final yet. */
   hearing() {
     this.strategy.hearing(this.deps.now());
@@ -158,7 +171,7 @@ export class Reader {
     const lines = this.open.slice(0, Math.max(1, n));
     this.strategy.reading(from);
     try {
-      const { take } = await this.write("part", lines, partMessages(this.deps.told(), { summary: this.summary, given: this.given, heard: transcript(lines) }));
+      const { take } = await this.write("part", lines, partMessages(this.deps.told(), { summary: this.summary, given: this.given, heard: this.text(lines) }));
       this.strategy.readDone();
       this.summary = take.summary || this.summary;
       this.topic = take.topic || this.topic;
@@ -222,7 +235,7 @@ export class Reader {
     const recent: Line[] = [];
     for (let i = this.recent.length - 1, room = SAY_CHARS; i >= 0 && (!recent.length || (room -= size(this.recent[i])) >= 0); i--) recent.unshift(this.recent[i]);
     const unsure = !recent.some((l) => l.who);
-    const reply = this.deps.model("say", sayMessages(this.deps.told(), { why, unsure, summary: this.summary, given: this.given, heard: transcript(recent) }), TOKENS.say);
+    const reply = this.deps.model("say", sayMessages(this.deps.told(), { why, unsure, summary: this.summary, given: this.given, heard: this.text(recent) }), TOKENS.say);
     const mine = { reply, since: from };
     this.saying = mine;
     try {
@@ -272,12 +285,12 @@ export class Reader {
     if (this.whole) {
       // A microphone's lines come a little late: in the order they were said.
       const lines = [...this.whole].sort((a, b) => a.ms - b.ms);
-      const done = await this.finish({ heard: transcript(lines) }, lines);
+      const done = await this.finish({ heard: this.text(lines) }, lines);
       if (done || this.blocked) return done;
     }
     // Too long for one read, or refused as such: in parts, then what they came to.
     while (this.open.reduce((sum, l) => sum + size(l), 0) > LAST_CHARS) if (!(await this.read())) return false;
-    return this.finish({ summary: this.summary, chapters: this.chapters, mine: this.mine, heard: transcript(this.open) }, null);
+    return this.finish({ summary: this.summary, chapters: this.chapters, mine: this.mine, heard: this.text(this.open) }, null);
   }
 
   private async finish(whole: Whole, lines: Line[] | null): Promise<boolean> {

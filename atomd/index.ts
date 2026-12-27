@@ -803,8 +803,8 @@ const voiceErrorCode = (e: unknown): string | null =>
 const voiceModels = () => call("atomd.voice.listModels", undefined);
 
 /** An audio file to text: `from` a file of your folder, or `path` one of the vault (with
- * `atomd.vault.read`). Waits for the provider (no timeout). Needs `atomd.voice.transcribe`. */
-const transcribe = (audio: { from: string } | { path: string }, opts: { model?: string; lang?: string; timestamps?: boolean; prompt?: string } = {}) =>
+ * `atomd.vault.read`). With `speakers`, whose voice each segment is (API 2.8). Waits for the provider (no timeout). Needs `atomd.voice.transcribe`. */
+const transcribe = (audio: { from: string } | { path: string }, opts: { model?: string; lang?: string; timestamps?: boolean; speakers?: boolean; prompt?: string } = {}) =>
   call("atomd.voice.transcribe", { ...audio, ...opts }, { timeout: 0 });
 
 /** Speech under way: `done` resolves when it ends (`reason` says how). */

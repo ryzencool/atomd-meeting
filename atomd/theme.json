@@ -280,7 +280,7 @@
       "grid-found": "#fff5c2",
       "grid-found-current": "#ffd666",
       "grid-frozen-shadow": "rgb(0 0 0 / 0.04)",
-      "grid-header": "#fafafa",
+      "grid-header": "color-mix(in srgb, #0a0a0a 2%, transparent)",
       "grid-header-border": "#e5e5e5",
       "grid-star": "#ffb224",
       "grouped": "#f2f2f7",

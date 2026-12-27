@@ -129,14 +129,14 @@ export type Metadata = {
  */
 export type MenuItem = { id: string; title: string; icon?: string; checked?: boolean; disabled?: boolean };
 export type PickItem = { id: string; label: string; detail?: string; icon?: IconName };
-/** A speech model: `id` is what `model` takes (`<provider>/<model>`, `system/default`).
+/** A speech model: `id` is what `model` takes (`<provider>/<model>`, `system/default`); `speakers`: it tells whose voice each segment of a file is (API 2.8).
  * @since API 2.0
  */
-export type VoiceModel = { id: string; name: string; provider: string; stt: boolean; tts: boolean; listen: boolean; local: boolean };
-/** What was said; times in milliseconds when the model gives them; a `both` recording's says `from`: `mic` (the user) or `system` (the others).
+export type VoiceModel = { id: string; name: string; provider: string; stt: boolean; tts: boolean; listen: boolean; speakers?: boolean; local: boolean };
+/** What was said; times in milliseconds when the model gives them; a `both` recording's says `from`: `mic` (the user) or `system` (the others); `speaker` is whose voice it is, by the model's own label, when it tells them apart (API 2.8).
  * @since API 2.0
  */
-export type TranscriptSegment = { startMs?: number; endMs?: number; text: string; from?: "mic" | "system" };
+export type TranscriptSegment = { startMs?: number; endMs?: number; text: string; from?: "mic" | "system"; speaker?: string };
 export type Transcript = { text: string; lang?: string; durationMs?: number; segments: TranscriptSegment[] };
 /** Why a microphone session or recording (`session`) or speech (`id`) ended: `done` of itself, `stopped`, `cancelled`, `maxMs`, or `error`; a recording's `audio`, where it was kept.
  * @since API 2.0

@@ -8,6 +8,7 @@
 // written anew in its place (`place`).
 
 import { same } from "./memory";
+import { keyIn } from "./speakers";
 import { type Answer, type Chapter, type Line, msOf } from "./protocol";
 
 /** The note a meeting starts as. */
@@ -24,14 +25,19 @@ export function meetingMd(m: { date: string; time: string; app: string | null; t
   return `${props}\n\n# ${m.title} ${m.date} ${m.time}${from}\n\n## ${m.transcript}\n\n`;
 }
 
-/** One line of what is said, as the note writes it. */
-export function lineMd(l: Line, words: { me: () => string; them: () => string }): string {
+/** One line of what is said, as the note writes it: `name` is who said it
+ * (`""`: not told). */
+export function lineMd(l: Line, name: string): string {
   const text = l.text.replace(/\s*\n\s*/g, " ");
   if (l.kind === "mark") return `- \`${l.at}\` ⭐ ${text}`;
   if (l.kind === "note") return `- \`${l.at}\` ✎ ${text}`;
-  const who = l.who === "me" ? `**${words.me()}**：` : l.who === "them" ? `**${words.them()}**：` : "";
-  return `- \`${l.at}\` ${who}${text}`;
+  return `- \`${l.at}\` ${name ? `**${name}**：` : ""}${text}`;
 }
+
+/** The file with some of its lines as `rows` has them now. A line the
+ * user edited is theirs. */
+export const withRows = (md: string, rows: Map<string, string>) =>
+  md.split("\n").map((row) => rows.get(row) ?? row).join("\n");
 
 export type Written = {
   embed: string;
@@ -50,7 +56,7 @@ const list = (items: string[]) => items.map((x) => `- ${x}`).join("\n");
 
 /** The words the file's sections and speakers go by, in every language the
  * plugin speaks: a meeting may have been written in another. */
-export type Titles = Record<"summary" | "parts" | "mine" | "answers" | "transcript" | "me" | "them", string[]>;
+export type Titles = Record<"summary" | "parts" | "mine" | "answers" | "transcript" | "me" | "them" | "speaker", string[]>;
 
 /** What the meeting came to, section by section. `tasks` are todos as the
  * file has them already, lines of their own. */
@@ -104,7 +110,7 @@ function transcriptAt(all: Section[], titles: Titles): number {
 }
 
 /** What was said, read back from a meeting's file; null when it has none.
- * A speaker the user gave a name stays by that name. */
+ * A speaker is a number (`说话人 1`) or the name the user gave. */
 export function linesOf(md: string, titles: Titles): Line[] | null {
   const all = cut(md);
   const at = transcriptAt(all, titles);
@@ -124,9 +130,11 @@ export function linesOf(md: string, titles: Titles): Line[] | null {
     if (own) Object.assign(line, { kind: own[1] === "⭐" ? "mark" : "note", text: own[2] });
     else if (said && titles.me.includes(said[1])) Object.assign(line, { who: "me", text: said[2] });
     else if (said && titles.them.includes(said[1])) Object.assign(line, { who: "them", text: said[2] });
-    else if (said) line.text = `${said[1]}: ${said[2]}`;
+    else if (said) Object.assign(line, { speaker: keyIn(said[1], titles.speaker), text: said[2] });
     if (line.text) lines.push(line);
   }
+  // The user's own lines are told: the others are not theirs.
+  if (lines.some((l) => l.who === "me")) for (const l of lines) if (!l.kind) l.who ??= "them";
   return lines.length ? lines : null;
 }
 

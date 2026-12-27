@@ -1,7 +1,7 @@
 # Meeting assistant
 
 Records your meetings, writes down what is said as it goes, telling
-your words from the others', and keeps a small card above the meeting
+the speakers apart, and keeps a small card above the meeting
 with what you could say now. [简体中文](README.zh-CN.md)
 
 - When an app is on a call (it takes the microphone and plays sound for
@@ -10,7 +10,13 @@ with what you could say now. [简体中文](README.zh-CN.md)
   of the call; once the call ends they offer to stop. Or run **Start
   recording the meeting**.
 - It records the meeting's sound and your microphone (macOS 14.2+),
-  each recognized on its own: the transcript says **Me** and **Them**.
+  each recognized on its own: your microphone is **Me**, the others are
+  **Speaker 1**, **2**… by their voices, when the speech model tells them
+  apart. Press a number to give it a name; the note and the summary follow.
+- After the meeting its audio is read once more to put the speakers right.
+  That sends the recording to a model of yours that tells speakers apart
+  (Settings → Voice: 百炼 Fun-ASR, or an OpenAI-compatible `…-diarize`);
+  without one, nothing is sent. A setting turns it off.
 - Kept on top, the card is "now": what you could say (press one to copy
   it), the points being discussed, the parts before folded to a line,
   and the last words heard as a subtitle (press it for the whole

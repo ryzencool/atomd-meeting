@@ -474,7 +474,7 @@ export interface HostCalls {
   /** Turns audio into text with your AI providers.
    * @since API 2.0
    */
-  "atomd.voice.transcribe": { data: { from?: string; path?: string; model?: string; lang?: string; timestamps?: boolean; prompt?: string }; result: Transcript };
+  "atomd.voice.transcribe": { data: { from?: string; path?: string; model?: string; lang?: string; timestamps?: boolean; speakers?: boolean; prompt?: string }; result: Transcript };
   /** Reads text aloud with your AI providers.
    * @since API 2.0
    */

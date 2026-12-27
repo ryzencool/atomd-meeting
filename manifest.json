@@ -85,6 +85,12 @@
         ]
       },
       {
+        "key": "speakers",
+        "type": "boolean",
+        "title": "%settings.speakers%",
+        "default": true
+      },
+      {
         "key": "lang",
         "type": "select",
         "title": "%settings.lang%",
@@ -177,5 +183,5 @@
   "grants": {
     "clipboard": true
   },
-  "minApi": "2.7"
+  "minApi": "2.8"
 }

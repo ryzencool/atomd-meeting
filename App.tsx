@@ -1,8 +1,8 @@
 // Meeting assistant: when an app is on a call (it takes the microphone and
 // plays sound, whatever the app) it offers to record, in a notification
 // and on the card, never in the way of the call. Recording (the
-// microphone and the meeting's sound, each recognized on its own so the
-// user's words and the others' are told apart), it writes what is said
+// microphone and the meeting's sound, each recognized on its own: the
+// user is the one, the others told apart by their voices), it writes what is said
 // into a note as it comes, and a card kept on top shows what the user
 // could say now, the points being discussed, and answers the user's own
 // questions. The user marks moments and writes notes as it goes. At the
@@ -18,26 +18,27 @@ import zhCN from "./i18n/zh-CN.json";
 import zhTW from "./i18n/zh-TW.json";
 import { errorCode, errorText, needsSetup, question, type Told, TOKENS, transcript } from "./src/assist";
 import { Calls, listed } from "./src/calls";
-import { lineMd, linesOf, meetingMd, place, type Titles } from "./src/note";
+import { lineMd, linesOf, meetingMd, place, type Titles, withRows } from "./src/note";
 import {
-  type Answer, ANSWERS_MAX, type Ask, blankHeard, clock, type Head, head as blankHead, type Heard, type Line,
-  type Past, type Show, whoOf,
+  type Answer, ANSWERS_MAX, type Ask, blankHeard, calledBy, clock, type Head, head as blankHead, type Heard, type Line,
+  nobody, type Past, type People, type Show, whoOf,
 } from "./src/protocol";
 import { type Model, Reader, type Result, type Shown } from "./src/reader";
+import { renamed, settle, spoken, Voices } from "./src/speakers";
 import { type Pace, TICK_MS } from "./src/strategy";
 
 type Settings = {
-  ask: boolean; ignore: string; source: "both" | "system" | "mic"; lang: string; model: string; pace: Pace;
+  ask: boolean; ignore: string; source: "both" | "system" | "mic"; speakers: boolean; lang: string; model: string; pace: Pace;
   me: string; terms: string; folder: string;
 };
 const DEFAULTS: Settings = {
-  ask: true, ignore: "", source: "both", lang: "", model: "", pace: "normal", me: "", terms: "", folder: "Meetings",
+  ask: true, ignore: "", source: "both", speakers: true, lang: "", model: "", pace: "normal", me: "", terms: "", folder: "Meetings",
 };
 let prefs = DEFAULTS;
 const load = async () => {
   prefs = { ...DEFAULTS, ...(await settings.get<Partial<Settings>>().catch(() => ({}))) };
 };
-const told = (): Told => ({ language: t("ai.language"), about: { me: prefs.me, terms: prefs.terms } });
+const told = (): Told => ({ language: t("ai.language"), about: { me: prefs.me, terms: prefs.terms }, called });
 const folder = () => prefs.folder.replace(/^\/+|\/+$/g, "") || "Meetings";
 // A model chosen anew may work: try it at the next tick.
 settings.onChanged(() => void load().then(() => {
@@ -83,7 +84,7 @@ function setHead(change: Partial<Head>) {
 const putAnswer = (answer: Answer) => post({ kind: "answer", answer });
 const tick = () => post({ kind: "tick", elapsedMs, partial, level });
 const showAll = () =>
-  post({ kind: "all", head, parts: reader?.parts ?? [], open: reader?.open ?? [], say: reader?.say ?? { texts: [] }, answers, elapsedMs, partial, past });
+  post({ kind: "all", head, parts: reader?.parts ?? [], open: reader?.open ?? [], say: reader?.say ?? { texts: [] }, answers, elapsedMs, partial, past, people });
 /** The reader, on the card. */
 const shown: Shown = {
   part: (part) => post({ kind: "part", part }),
@@ -138,6 +139,11 @@ async function lookBack() {
 let rec: Recording | null = null;
 /** What the recording on records. */
 let recSource: Settings["source"] = "mic";
+/** The voices heard, and the names the user gave them. */
+let voices = new Voices();
+let people: People = nobody();
+/** Every line of the meeting, as it stands in the note. */
+let said: Line[] = [];
 /** The segments taken in, so the ones the end brings again aren't twice. */
 let heardKeys = new Set<string>();
 let stamp = "";
@@ -145,6 +151,8 @@ let startedAt = 0;
 /** Lines heard but not yet in the note. */
 let unwritten: Line[] = [];
 let written = 0;
+/** The last lines on their way into the note. */
+let writing: Promise<unknown> = Promise.resolve();
 let flushing: ReturnType<typeof setTimeout> | null = null;
 let ticking: ReturnType<typeof setInterval> | null = null;
 /** When something was last heard (quiet microphones are told). */
@@ -167,6 +175,7 @@ function now() {
 /** A line into the meeting: for the model, and soon in the note. */
 function add(line: Line) {
   reader?.add(line);
+  said.push(line);
   unwritten.push(line);
   // Into the note soon, a few lines at a time.
   flushing ??= setTimeout(() => {
@@ -175,12 +184,16 @@ function add(line: Line) {
   }, 2_000);
 }
 
-function heardLine(text: string, endMs: number | undefined, from: unknown) {
-  const key = `${String(from ?? "")}|${endMs ?? ""}|${text}`;
+type Segment = { text: string; startMs?: number; endMs?: number; from?: unknown; speaker?: string };
+
+function heardLine({ text: raw, startMs, endMs, from, speaker }: Segment) {
+  const text = raw.trim();
+  const key = `${String(from ?? "")}|${endMs ?? ""}|${speaker ?? ""}|${text}`;
   if (heardKeys.has(key)) return;
   heardKeys.add(key);
   const ms = endMs ?? elapsedMs;
-  add({ at: clock(ms), ms, text, who: whoOf(from, recSource) });
+  const side = whoOf(from, recSource);
+  add({ at: clock(ms), ms, from: startMs ?? ms, text, ...spoken(side, speaker && side !== "me" ? voices.key(speaker) : undefined, people) });
 }
 
 /** `base.md`, else `base 2.md`, `base 3.md`…: the first not taken. */
@@ -225,6 +238,9 @@ async function start(app?: string) {
   written = 0;
   reader = new Reader({ now: Date.now, told, pace: () => prefs.pace, model, shown });
   answers = [];
+  said = [];
+  voices = new Voices();
+  people = nobody();
   elapsedMs = 0;
   level = 0;
   partial = blankHeard();
@@ -236,6 +252,8 @@ async function start(app?: string) {
     await vault.create(path, { text: meetingMd({ date: at.date, time: at.time, app: app ?? null, title: t("note.title"), transcript: t("note.transcript") }) });
     const leaf = await openCard(false).catch(() => null);
     recSource = await source();
+    people = nobody(recSource === "mic");
+    post({ kind: "people", people });
     heardKeys = new Set();
     rec = await recording.start({ source: recSource, lang: prefs.lang || undefined });
     if (leaf) void popOut(leaf);
@@ -246,10 +264,9 @@ async function start(app?: string) {
   }
   setHead({ state: "recording", note: path });
   rec.onFinal((s) => {
-    const text = s.text.trim();
-    if (!text) return;
+    if (!s.text.trim()) return;
     heardAt = Date.now();
-    heardLine(text, s.endMs, s.from);
+    heardLine(s);
     partial = blankHeard();
     tick();
   });
@@ -281,7 +298,9 @@ async function flush() {
   if (!path || !unwritten.length) return;
   const lines = unwritten.splice(0);
   try {
-    await vault.append(path, lines.map((l) => lineMd(l, words) + "\n").join(""));
+    const adding = vault.append(path, lines.map((l) => rowOf(l) + "\n").join(""));
+    writing = adding.catch(() => {});
+    await adding;
     written += lines.filter((l) => !l.kind).length;
   } catch (e) {
     unwritten.unshift(...lines);
@@ -289,8 +308,77 @@ async function flush() {
   }
 }
 
-/** The words the note uses, in the user's language. */
-const words = { me: () => t("who.me"), them: () => t("who.them") };
+/** What a voice goes by: its name, else `说话人 1`. */
+const byNumber = (n: string) => t("who.speaker", { n });
+function called(key: string) {
+  return calledBy(key, people.names, byNumber);
+}
+/** In a file of its own, not this meeting's. */
+const unnamed = (key: string) => calledBy(key, {}, byNumber);
+/** Who said a line, as the note has it; `""` when it can't be told. */
+const nameOf = (l: Line, named = called) => (l.who === "me" ? t("who.me") : l.speaker ? named(l.speaker) : "");
+const rowOf = (l: Line) => lineMd(l, nameOf(l));
+
+/** Who said what is known better now: `change` says so, and how some
+ * lines are then. The note, the card and the model follow. */
+async function correct(change: () => Map<Line, Line[]>) {
+  const before = said.map(rowOf);
+  const to = change();
+  const rows = new Map<string, string>();
+  const put = (lines: Line[]) => lines.flatMap((l) => to.get(l) ?? [l]);
+  said.forEach((l, i) => {
+    const row = put([l]).map(rowOf).join("\n");
+    if (row !== before[i]) rows.set(before[i], row);
+  });
+  said = put(said);
+  unwritten = put(unwritten);
+  reader?.correct(to);
+  if (to.size) showAll();
+  else post({ kind: "people", people });
+  return rows;
+}
+
+/** The user says who a voice is: a name, or themselves (`me`). */
+async function name(voice: string, as: string | { me: true }) {
+  const old = called(voice), numbered = !people.names[voice];
+  const rows = await correct(() => {
+    if (typeof as === "string") {
+      const { [voice]: _, ...rest } = people.names;
+      people = { ...people, names: as.trim() ? { ...rest, [voice]: as.trim() } : rest };
+      return new Map();
+    }
+    people = { ...people, me: voice };
+    return new Map(said.filter((l) => !l.kind && l.speaker).map((l) => {
+      const { speaker, ...rest } = l;
+      return [l, [{ ...rest, ...spoken(undefined, speaker, people) }]];
+    }));
+  });
+  const path = head.note;
+  if (!path) return;
+  await writing;
+  const now = typeof as === "string" ? called(voice) : t("who.me");
+  // What the model wrote of `说话人 1` is about them too.
+  await vault.process(path, (md) => (numbered ? renamed(withRows(md, rows), old, now) : withRows(md, rows))).catch((e) => setHead({ error: plain(e) }));
+}
+
+/** The audio read again whole, by a model that tells voices apart: who
+ * said each line put right. Without one, or not in time, the lines stay
+ * as they are. */
+async function tellApart(from: string) {
+  const late = 45_000 + elapsedMs / 30;
+  try {
+    const heard = await Promise.race([
+      voice.transcribe({ from }, { speakers: true, lang: prefs.lang || undefined }),
+      new Promise<null>((done) => setTimeout(() => done(null), late)),
+    ]);
+    if (!heard) return console.warn("meeting: the speakers weren't told apart in time");
+    const to = await settle(said, heard.segments, people, recSource === "both", () => new Promise((next) => setTimeout(next, 0)));
+    const rows = await correct(() => to);
+    if (rows.size && head.note) await vault.process(head.note, (md) => withRows(md, rows));
+  } catch (e) {
+    if (errorCode(e) !== "ERR_NO_MODEL") console.warn(`meeting: the speakers weren't told apart: ${errorText(e)}`);
+  }
+}
 
 /** Nothing heard for this long while recording, and no sound: told. */
 const QUIET_MS = 45_000;
@@ -302,7 +390,7 @@ async function ask(q: string) {
   answers.push(answer);
   answers.splice(0, Math.max(0, answers.length - ANSWERS_MAX));
   putAnswer(answer);
-  const heard = transcript([...(reader?.parts.flatMap((p) => p.lines) ?? []), ...(reader?.open ?? [])]);
+  const heard = transcript([...(reader?.parts.flatMap((p) => p.lines) ?? []), ...(reader?.open ?? [])], called);
   try {
     const stream = await ai.chatStream(question(told(), reader?.summary ?? "", heard, text), (piece) => {
       answer.text += piece;
@@ -349,7 +437,7 @@ async function stop() {
     audioPath = done.audio?.path ?? null;
     // Whatever the last events didn't bring.
     for (const s of done.segments.slice(written + unwritten.filter((l) => !l.kind).length)) {
-      if (s.text.trim()) heardLine(s.text.trim(), s.endMs, s.from);
+      if (s.text.trim()) heardLine(s);
     }
   } catch (e) {
     error = plain(e);
@@ -369,6 +457,7 @@ async function finish(audioPath: string | null, error: string | null) {
   if (ticking) clearInterval(ticking);
   flushing = ticking = null;
   await flush();
+  if (audioPath && prefs.speakers) await tellApart(audioPath);
   await reader?.end();
   const path = head.note;
   if (path) await writeUp(path, audioPath);
@@ -402,7 +491,7 @@ const CATALOGS = [en, zhCN, zhTW];
 const inAll = (key: keyof typeof en) => CATALOGS.map((c) => c[key]);
 const titles: Titles = {
   summary: inAll("note.summary"), parts: inAll("note.parts"), mine: inAll("note.mine"), answers: inAll("note.answers"),
-  transcript: inAll("note.transcript"), me: inAll("who.me"), them: inAll("who.them"),
+  transcript: inAll("note.transcript"), me: inAll("who.me"), them: inAll("who.them"), speaker: inAll("who.speaker"),
 };
 
 /** What the reader made of the meeting, in its file: in place of what a
@@ -423,11 +512,11 @@ async function putResult(path: string, from: Reader, embed: string, asked: Answe
 // ------------------------------------------------------------ a meeting already over
 
 /** Reads a meeting that is already written down: only its end. */
-async function readOver(lines: Line[]): Promise<{ reader: Reader; error: unknown | null }> {
+async function readOver(lines: Line[], named = unnamed): Promise<{ reader: Reader; error: unknown | null }> {
   let error: unknown | null = null;
   const nothing = () => {};
   const over = new Reader({
-    now: Date.now, told, pace: () => prefs.pace, model,
+    now: Date.now, told: () => ({ ...told(), called: named }), pace: () => prefs.pace, model,
     shown: { part: nothing, drop: nothing, open: nothing, say: nothing, outcome: (e) => (error = e) },
   });
   over.paused = true;
@@ -479,9 +568,14 @@ recording.onRecovered(async ({ path: audioPath }) => {
     await vault.create(path, { text: meetingMd({ date: at.date, time: at.time, app: null, title: t("note.recovered"), transcript: t("note.transcript") }) });
     const saved = await vault.attach(path, audioPath.split("/").pop()!, { from: audioPath });
     toast.show(t("recovered.saved"));
-    const heard = await voice.transcribe({ from: audioPath }, { timestamps: true, lang: prefs.lang || undefined });
-    const lines: Line[] = heard.segments.filter((s) => s.text.trim()).map((s) => ({ at: clock(s.startMs ?? 0), ms: s.startMs ?? 0, text: s.text.trim() }));
-    await vault.append(path, lines.map((l) => lineMd(l, words) + "\n").join(""));
+    const lang = prefs.lang || undefined;
+    const heard = await voice.transcribe({ from: audioPath }, { speakers: true, lang })
+      .catch(() => voice.transcribe({ from: audioPath }, { timestamps: true, lang }));
+    const each = new Voices();
+    const lines: Line[] = heard.segments.filter((s) => s.text.trim()).map((s) => ({
+      at: clock(s.startMs ?? 0), ms: s.startMs ?? 0, text: s.text.trim(), ...(s.speaker ? { speaker: each.key(s.speaker) } : {}),
+    }));
+    await vault.append(path, lines.map((l) => lineMd(l, nameOf(l, unnamed)) + "\n").join(""));
     // No model, or it failed: the transcript and the audio will do.
     const { reader: over } = await readOver(lines);
     await putResult(path, over, saved.markdown, []);
@@ -568,6 +662,8 @@ panel.onMessage<Ask>(({ data }) => {
   if ("ask" in data) return void showAll();
   if ("write" in data) return void (data.write.trim() && mineLine("note", data.write.trim()));
   if ("question" in data) return void ask(data.question);
+  if ("voice" in data) return void name(data.voice, data.name);
+  if ("me" in data) return void name(data.me, { me: true });
   if ("open" in data) return void workspace.openFile(data.open);
   switch (data.do) {
     case "start": return void start();

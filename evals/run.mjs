@@ -52,7 +52,7 @@ const piped = timed((_read, messages) => new Promise((resolve, reject) => {
 const all = (key) => [en, zhCN, zhTW].map((c) => c[key]);
 const titles = {
   summary: all("note.summary"), parts: all("note.parts"), mine: all("note.mine"), answers: all("note.answers"),
-  transcript: all("note.transcript"), me: all("who.me"), them: all("who.them"),
+  transcript: all("note.transcript"), me: all("who.me"), them: all("who.them"), speaker: all("who.speaker"),
 };
 const lines = file ? linesOf(readFileSync(file, "utf8"), titles) : LAUNCH;
 if (!lines) throw new Error(`${file} has no meeting transcript.`);

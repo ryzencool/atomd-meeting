@@ -27,6 +27,16 @@ folder, never through JS.
   microphone also hears the others: a `mic` segment comes about 2 s
   late, and is left out when it mostly repeats what the others said
   then. A partial isn't checked so.
+- **Speakers.** A model that tells voices apart gives each segment its
+  `speaker`: a label of its own (`A`, `0`), the same for the same voice
+  within one recording or one file, and nothing more: name them yourself
+  (`说话人 1`), let the user put a name. As it is spoken few models do, and
+  a label may be wrong; the whole file read again afterwards
+  (`voice.transcribe` with `speakers: true`) is surer. That takes the
+  user's transcribing model when it can, else the first that can
+  (`speakers` in `voice.listModels`); without one it fails with
+  `ERR_NO_MODEL` and nothing is sent. Labels of two calls have nothing to
+  do with each other.
 
 ```ts
 import { voice, recording } from "atomd";
@@ -37,10 +47,10 @@ const { text } = await mic.stop();
 
 // A meeting: the user and the other apps' sound, written down as it goes.
 const rec = await recording.start({ source: "both", lang: "zh-CN" });
-rec.onFinal((segment) => appendLine(segment.from === "mic" ? "我" : "对方", segment.text));
+rec.onFinal((segment) => appendLine(segment.from === "mic" ? "我" : segment.speaker, segment.text));
 const { audio } = await rec.stop({ to: "meetings/2026-12-09.m4a" });
 
-const { segments } = await voice.transcribe({ path: "Meeting.assets/rec.m4a" }, { timestamps: true });
+const { segments } = await voice.transcribe({ path: "Meeting.assets/rec.m4a" }, { speakers: true });
 const speech = await voice.speak("Done."); await speech.done;
 ```
 

@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { fakeAtomd } from "./atomd/test";
 import en from "./i18n/en.json";
 import { needsSetup, NEW_MAX, parse, partMessages, question, transcript } from "./src/assist";
-import { lineMd, meetingMd, place, type Titles, type Written } from "./src/note";
+import { lineMd, linesOf, meetingMd, place, type Titles, type Written } from "./src/note";
 import { clock, whoOf } from "./src/protocol";
 
 test("reads the model's answer in lines, as it comes, or as JSON", () => {
@@ -50,9 +50,10 @@ test("tells who said what, and the user's own notes", () => {
     { at: "00:03", ms: 3000, text: "budget", kind: "note" as const },
   ];
   expect(transcript(lines)).toBe("[00:01] THEM: Hello\n[00:02] ME: Hi\n[00:03] (my note) budget");
-  const words = { me: () => "我", them: () => "对方" };
-  expect(lineMd(lines[0], words)).toBe("- `00:01` **对方**：Hello");
-  expect(lineMd(lines[2], words)).toBe("- `00:03` ✎ budget");
+  expect(transcript([{ ...lines[0], speaker: "1" }], (n) => `Speaker ${n}`)).toBe("[00:01] Speaker 1: Hello");
+  expect(lineMd(lines[0], "")).toBe("- `00:01` Hello");
+  expect(lineMd(lines[0], "Li")).toBe("- `00:01` **Li**：Hello");
+  expect(lineMd(lines[2], "")) .toBe("- `00:03` ✎ budget");
 });
 
 test("writes the meeting into its note, tasks as tasks", () => {
@@ -65,7 +66,7 @@ test("writes the meeting into its note, tasks as tasks", () => {
 
 const TITLES: Titles = {
   summary: ["Summary", "摘要"], parts: ["Parts", "章节"], mine: ["Mine"], answers: ["Questions"], transcript: ["Transcript", "转写"],
-  me: ["Me", "我"], them: ["Them", "对方"],
+  me: ["Me", "我"], them: ["Them", "对方"], speaker: ["Speaker %{n}", "说话人 %{n}"],
 };
 const WRITTEN: Written = {
   embed: "", summary: "We agreed.", decisions: ["Ship"], todos: ["Li — plan the launch"], open: [], next: [],
@@ -126,7 +127,7 @@ test("a call is over once no app has taken input for a while", () => {
 
 const FILE = "Meetings/2026-12-24 14-30 Meeting.md";
 /** atomd with a model: `reply` answers what it is sent, as a stream. */
-function withModel(files: Record<string, string>, reply: (sent: string) => string) {
+function withModel(files: Record<string, string>, reply: (sent: string) => string, more: Record<string, unknown> = {}) {
   const sent: string[] = [];
   let id = 0;
   const waiting: { id: number; text: string }[] = [];
@@ -144,6 +145,7 @@ function withModel(files: Record<string, string>, reply: (sent: string) => strin
       "atomd.recording.listSources": () => ["mic", "both"],
       "atomd.recording.start": () => ({ session: 1, model: "m", source: "both" }),
       "atomd.recording.stop": () => ({ segments: [] }),
+      ...more,
     } as never,
   });
   /** The model answers what it was sent. */
@@ -203,6 +205,53 @@ test("a meeting from its start to its file: a question answered at once, the end
   await app.waitUntil(() => cards("head").at(-1)?.head?.state === "idle");
   const [md] = [...atomd.notes.values()];
   expect(md.includes("## Summary\n\nThe launch is set.\n\n### Decisions\n\n- Ship on March 12\n\n## Parts\n\n### 00:05–00:05 Dates")).toBe(true);
-  expect(md.includes("## Transcript\n\n- `00:05` **Them**：Can you send the plan by Friday?\n- `00:32` **Me**：Yes, on Friday.\n")).toBe(true);
+  expect(md.includes("## Transcript\n\n- `00:05` Can you send the plan by Friday?\n- `00:32` **Me**：Yes, on Friday.\n")).toBe(true);
   expect(cards("say").at(-1)?.say?.texts).toEqual([]);
+});
+
+test("a file's speakers are read back: by number, by name, the user's own", () => {
+  const md = "## 转写\n\n- `00:01` **说话人 2**：在吗\n- `00:03` **李雷**：在\n- `00:05` **我**：好\n- `00:07` 嗯\n- `00:08` **对方**：行\n";
+  expect(linesOf(md, TITLES)!.map(({ who, speaker, text }) => [who, speaker, text])).toEqual([
+    ["them", "2", "在吗"], ["them", "李雷", "在"], ["me", undefined, "好"], ["them", undefined, "嗯"], ["them", undefined, "行"],
+  ]);
+});
+
+test("speakers told apart: live by their voices, after the meeting from its audio, by the names the user gives", async () => {
+  const asked: unknown[] = [];
+  const { atomd, sent, answer } = withModel({}, () => "TOPIC: Launch\nTODO: Speaker 2 — tests\nSUMMARY: Speaker 2 tests it, Speaker 21 no.", {
+    "atomd.recording.stop": () => ({ segments: [], audio: { path: "recordings/a.m4a", size: 1, durationMs: 20_000 } }),
+    "atomd.vault.attach": () => ({ path: "a.m4a", markdown: "![[a.m4a]]" }),
+    "atomd.voice.transcribe": (data: unknown) => {
+      asked.push(data);
+      return { text: "", segments: [
+        { startMs: 1_000, endMs: 4_000, text: "The build is ready for you.", speaker: "B" },
+        { startMs: 4_200, endMs: 6_000, text: "Great, I will test it.", speaker: "C" },
+        { startMs: 8_000, endMs: 9_500, text: "Thank you both.", speaker: "A" },
+      ] };
+    },
+  });
+  using app = await open("./App.tsx", { host: atomd.host, clock: {} });
+  const posts = () => atomd.panelPosts.map((p) => p.data as { kind: string; head?: { state: string } });
+  const file = () => [...atomd.notes.values()][0];
+  await atomd.command(app, "meeting.start");
+  await app.waitUntil(() => posts().filter((d) => d.kind === "head").at(-1)?.head?.state === "recording");
+  // One line with two people in it, heard as one voice.
+  await app.host.send("atomd.voice.final", { session: 1, segment: { text: "The build is ready for you. Great, I'll test it.", startMs: 1_500, endMs: 6_500, from: "system", speaker: "x" } });
+  await app.host.send("atomd.voice.final", { session: 1, segment: { text: "Thank you both.", startMs: 8_400, endMs: 10_000, from: "mic", speaker: "x" } });
+  await app.clock!.runFor(3_000);
+  expect(file().includes("- `00:06` **Speaker 1**：The build is ready for you. Great, I'll test it.\n- `00:10` **Me**：Thank you both.\n")).toBe(true);
+  await app.host.send("atomd.panel.message", { view: "card", data: { voice: "1", name: "Li" } });
+  await app.waitUntil(() => file().includes("**Li**：The build"));
+  sent.length = 0;
+  await atomd.command(app, "meeting.stop");
+  await app.waitUntil(() => sent.length > 0);
+  expect(asked).toEqual([{ from: "recordings/a.m4a", speakers: true }]);
+  expect(sent.at(-1)!.includes("Li: The build is ready for you.\n[00:06] Speaker 2: Great, I'll test it.\n[00:10] ME: Thank you both.")).toBe(true);
+  await answer(app);
+  await app.waitUntil(() => posts().filter((d) => d.kind === "head").at(-1)?.head?.state === "idle");
+  expect(/- `00:0\d` \*\*Li\*\*：The build is ready for you\.\n- `00:06` \*\*Speaker 2\*\*：Great/.test(file())).toBe(true);
+  // A name given afterwards goes for what the model wrote too.
+  await app.host.send("atomd.panel.message", { view: "card", data: { voice: "2", name: "Han" } });
+  await app.waitUntil(() => file().includes("**Han**：Great"));
+  expect(file().includes("Han tests it, Speaker 21 no.") && file().includes("- [ ] Han — tests")).toBe(true);
 });

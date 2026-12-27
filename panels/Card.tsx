@@ -19,8 +19,8 @@ import { t, app, panel, view } from "../atomd";
 import type { ViewHeader } from "../atomd/api";
 import { Button, uiText } from "../atomd/panel";
 import {
-  type Answer, type Ask, blankHeard, clock, head as blankHead, type Head, type Heard, type Line, type Part, type PartTake,
-  type Past, type Say, type Show,
+  type Answer, type Ask, blankHeard, calledBy, clock, head as blankHead, type Head, type Heard, type Line, type Part, type PartTake,
+  nobody, type Past, type People, type Say, type Show,
 } from "../src/protocol";
 
 import askIcon from "./icons/ask.svg";
@@ -58,6 +58,10 @@ const past = signal<Past[]>([]);
 const elapsed = signal(0);
 const level = signal(0);
 const partial = signal<Heard>(blankHeard());
+/** The names the user gave the voices, */
+const people = signal<People>(nobody());
+/** and the one they are giving a name. */
+const naming = signal<string | null>(null);
 /** Cards the user opened or folded, by part. */
 const folded = signal<Record<number, boolean>>({});
 /** Suggestions the user put away, by their text. */
@@ -79,12 +83,14 @@ panel.onPluginMessage<Show>((m) => {
       past.set(m.past);
       elapsed.set(m.elapsedMs);
       partial.set(m.partial);
+      people.set(m.people);
       folded.set({});
       return;
     case "head": return head.set(m.head);
     case "open": return open.set(m.open);
     case "say": return toSay.set(m.say);
     case "past": return past.set(m.past);
+    case "people": return people.set(m.people);
     case "tick":
       elapsed.set(m.elapsedMs);
       level.set(m.level);
@@ -167,14 +173,21 @@ function Label(props: { text: string }) {
   return <Text class="font-medium text-muted-foreground" style={size(11)}>{props.text}</Text>;
 }
 
-/** Who said a line, when it is known. */
-function Who(props: { who?: Line["who"] }) {
-  if (!props.who) return null;
-  const me = props.who === "me";
+/** What a voice goes by. */
+const voiceName = (key: string) => calledBy(key, people().names, (n) => say("who.speaker", { n }));
+/** Whose words a line is, to tell it from another's. */
+const voiceOf = (l: Pick<Line, "who" | "speaker" | "kind">) => l.kind ?? l.speaker ?? l.who ?? "";
+
+/** Who said a line, when it is known; pressed, a voice gets its name. */
+function Who(props: { line: Pick<Line, "who" | "speaker"> }) {
+  const { who, speaker } = props.line;
+  const me = who === "me";
+  if (!me && !speaker) return null;
   return (
-    <View class={me ? "bg-primary/15 px-1.5" : "bg-muted px-1.5"} style={{ borderRadius: 4, alignSelf: "flex-start", marginTop: uiText(2) }}>
+    <View class={me ? "bg-primary/15 px-1.5" : "bg-muted px-1.5 hover:bg-accent"} style={{ borderRadius: 4, alignSelf: "flex-start", marginTop: uiText(2) }}
+      onPress={me ? undefined : () => naming.set(speaker!)} role={me ? undefined : "button"}>
       <Text class={me ? "text-primary font-medium" : "text-muted-foreground font-medium"} style={size(10, 16)}>
-        {say(me ? "who.me" : "who.them")}
+        {() => (me ? say("who.me") : voiceName(speaker!))}
       </Text>
     </View>
   );
@@ -430,7 +443,7 @@ function LineRow(props: { line: Line; dim?: boolean }) {
     <View class="flex-row gap-3">
       <Text class="text-muted-foreground" style={{ ...size(11, 20), width: uiText(36), fontVariant: ["tabular-nums"] }}>{l.at}</Text>
       <View class="flex-1 flex-row gap-1.5">
-        {mine ? <Icon src={l.kind === "mark" ? markIcon : penIcon} size={13} color="primary" /> : <Who who={l.who} />}
+        {mine ? <Icon src={l.kind === "mark" ? markIcon : penIcon} size={13} color="primary" /> : <Who line={l} />}
         <Text class={mine ? "flex-1 text-primary" : props.dim ? "flex-1 text-muted-foreground" : "flex-1 text-foreground"} style={size(14, 20)}>{l.text}</Text>
       </View>
     </View>
@@ -449,7 +462,7 @@ function Partial() {
       <View class="flex-row gap-3">
         <View style={{ width: uiText(36) }} />
         <View class="flex-1 flex-row gap-1.5">
-          <Who who={p.who} />
+          <Who line={{ who: p.who }} />
           <Text class="flex-1 text-muted-foreground italic" style={size(14, 20)}>{tail(p.text)}</Text>
         </View>
       </View>
@@ -485,9 +498,10 @@ function Next() {
   };
 }
 
-/** A line as a bubble: the user's on the right, the others' on the left;
- * a note or a mark of the user's across the middle. */
-function Bubble(props: { line: Line; live?: boolean }) {
+/** A line as a bubble: the user's on the right, the others' on the left
+ * under their name when another spoke `before`; a note or a mark of the
+ * user's across the middle. */
+function Bubble(props: { line: Line; before?: Line; live?: boolean }) {
   const l = props.line;
   if (l.kind) {
     return (
@@ -498,8 +512,15 @@ function Bubble(props: { line: Line; live?: boolean }) {
     );
   }
   const me = l.who === "me";
+  // One nobody could be told for stands apart from the voice above it.
+  const unknown = !me && !l.speaker && !!props.before?.speaker;
   return (
-    <View class={me ? "items-end pl-10" : "items-start pr-10"}>
+    <View class={me ? "items-end pl-10" : unknown ? "items-start pr-10 pt-3" : "items-start pr-10"}>
+      {l.speaker && !me && (!props.before || voiceOf(props.before) !== l.speaker) ? (
+        <View class="px-3 pt-1 pb-0.5" onPress={() => naming.set(l.speaker!)} role="button" testID="meeting-voice">
+          {() => <Text class="text-muted-foreground" style={size(11)}>{voiceName(l.speaker!)}</Text>}
+        </View>
+      ) : null}
       <View class={me ? "bg-primary px-3 py-1.5" : "bg-muted px-3 py-1.5"} style={{ borderRadius: 17, opacity: props.live ? 0.55 : 1 }}>
         <Text class={me ? "text-primary-foreground" : "text-foreground"} style={size(14, 20)}>{props.live ? tail(l.text, 160) : l.text}</Text>
       </View>
@@ -507,18 +528,21 @@ function Bubble(props: { line: Line; live?: boolean }) {
   );
 }
 
+/** A part anew when who said its lines is put right. */
+const partKey = (p: Part) => `${p.id}|${p.lines.map(voiceOf).join()}`;
+
 /** Everything said, as bubbles, the words being said last. */
 function Talk() {
-  const key = (l: Line) => `${l.ms}|${l.kind ?? ""}|${l.text}`;
+  const key = (l: Line) => `${l.ms}|${voiceOf(l)}|${l.text}`;
   return (
     <View class="gap-1.5 px-3 py-3" selectable>
-      <Each of={parts()} key={(p: Part) => p.id}>
-        {(p: () => Part) => <View class="gap-1.5">{p().lines.map((l) => <Bubble line={l} />)}</View>}
+      <Each of={parts()} key={partKey}>
+        {(p: () => Part) => <View class="gap-1.5">{p().lines.map((l, i, all) => <Bubble line={l} before={all[i - 1]} />)}</View>}
       </Each>
-      <Each of={open()} key={key}>{(l: () => Line) => <Bubble line={l()} />}</Each>
+      <Each of={open()} key={key}>{(l: () => Line, i: () => number) => <Bubble line={l()} before={open()[i() - 1]} />}</Each>
       {() => {
         const p = partial();
-        return p.text ? <Bubble line={{ at: "", ms: 0, text: p.text, who: p.who }} live /> : null;
+        return p.text ? <Bubble line={{ at: "", ms: 0, text: p.text, who: p.who }} before={open().at(-1) ?? parts().at(-1)?.lines.at(-1)} live /> : null;
       }}
       {() => (!open().length && !partial().text && !parts().length && on() ? <Listening /> : null)}
     </View>
@@ -619,6 +643,40 @@ function Compose() {
   );
 }
 
+/** The name of the voice pressed, in the bar's place. */
+function Naming(props: { voice: string }) {
+  const draft = signal(people().names[props.voice] ?? "");
+  const close = () => naming.set(null);
+  const save = () => {
+    ask({ voice: props.voice, name: draft().trim() });
+    close();
+  };
+  return (
+    <View class="flex-row items-center gap-2 border-t border-border px-2 py-2">
+      <BaseInput
+        class="flex-1 h-8 px-3 border border-border bg-background text-foreground"
+        style={{ ...size(13, 18), borderRadius: 16 }}
+        value={draft()}
+        placeholder={say("voice.name", { name: voiceName(props.voice) })}
+        autoFocus
+        returnKeyType="done"
+        submitBehavior="submit"
+        onChange={(e) => draft.set(e.value)}
+        onSubmit={save}
+        testID="meeting-name"
+      />
+      {people().room && !people().me ? (
+        <Button label={say("voice.me")} variant="ghost" testID="meeting-me" onPress={() => {
+          ask({ me: props.voice });
+          close();
+        }} />
+      ) : null}
+      <IconButton icon={checkIcon} label={say("voice.save")} onPress={save} />
+      <IconButton icon={closeIcon} label={say("voice.close")} onPress={close} />
+    </View>
+  );
+}
+
 // ------------------------------------------------------------ small
 
 /** Above what was said: the answer asked for, what to say, the newest card. */
@@ -670,7 +728,7 @@ function Row(props: { left: () => JSX.Element; right: () => JSX.Element }) {
 function Wide() {
   return (
     <Following watch={() => [open(), parts().length, answers().length, partial().text]} testID="meeting-rows">
-      <Each of={parts()} key={(p: Part) => p.id}>
+      <Each of={parts()} key={partKey}>
         {(p: () => Part) => <Row left={() => <Lines lines={p().lines} dim={p().id !== newest()} />} right={() => <TakeCard part={p} />} />}
       </Each>
       {() => (head().state === "idle" && !open().length ? null : (
@@ -742,7 +800,10 @@ function Meeting() {
     <View class="flex-1 bg-background">
       <Notices />
       {() => (compact() ? <Small /> : <Wide />)}
-      {() => (on() ? <Compose /> : null)}
+      {() => {
+        const voice = naming();
+        return voice ? <Naming voice={voice} /> : on() ? <Compose /> : null;
+      }}
     </View>
   );
 }

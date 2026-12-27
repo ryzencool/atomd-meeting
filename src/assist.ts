@@ -48,14 +48,14 @@ export const empty = (): PartTake => ({ topic: "", gist: "", points: [], suggest
 /** What the user said about themselves and the words they use (settings). */
 export type About = { me: string; terms: string };
 
-/** The lines as the model reads them: who said each when known, the user's
- * own notes and marks named as such. */
-export function transcript(lines: Line[]): string {
+/** The lines as the model reads them: who said each when known (a voice as
+ * `called`), the user's own notes and marks named as such. */
+export function transcript(lines: Line[], called: Told["called"] = (key) => key): string {
   return lines
     .map((l) =>
       l.kind === "note" ? `[${l.at}] (my note) ${l.text}`
       : l.kind === "mark" ? `[${l.at}] (I marked this as important) ${l.text}`
-      : `[${l.at}] ${l.who === "me" ? "ME: " : l.who === "them" ? "THEM: " : ""}${l.text}`)
+      : `[${l.at}] ${l.who === "me" ? "ME: " : l.speaker ? `${called(l.speaker)}: ` : l.who === "them" ? "THEM: " : ""}${l.text}`)
     .join("\n");
 }
 
@@ -68,12 +68,13 @@ function context(about: About): string[] {
 
 const BASE = (language: string) => [
   "You assist the user live in a meeting they are in, from its transcript (speech recognition: expect errors and homophones).",
-  "Lines may start with ME: (the user) or THEM: (the others); unmarked lines are unknown. Lines marked (my note) or (I marked this as important) are the user's own: weigh them most.",
+  "Lines may start with who speaks: ME: (the user), a name, a numbered speaker whose name isn't known (told by voice, sometimes wrongly; write it as the transcript does, or by the name when what was said makes it plain) or THEM: (someone else, not the user); unmarked lines are unknown. Lines marked (my note) or (I marked this as important) are the user's own: weigh them most.",
   `Write in ${language}. Be concrete, use the meeting's own names and numbers, no filler, no markdown.`,
 ];
 
-/** What every read is told: the language to answer in, and the user. */
-export type Told = { language: string; about: About };
+/** What every read is told: the language to answer in, the user, and what
+ * a voice goes by. */
+export type Told = { language: string; about: About; called?: (key: string) => string };
 
 const prompt = (told: Told, asked: string[]) => [...BASE(told.language), ...context(told.about), ...asked].join("\n");
 const LINES = "Answer only lines, each starting with its tag, in this order:";

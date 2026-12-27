@@ -49,7 +49,7 @@
       "description": "Minimum plugin API level as 2.N. The form 2.N.0 is also accepted. The atomd app version is set independently with minAtomdVersion.",
       "pattern": "^2[.][0-9]+([.]0)?$",
       "examples": [
-        "2.7"
+        "2.8"
       ]
     },
     "icon": {
