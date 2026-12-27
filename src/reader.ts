@@ -221,12 +221,17 @@ export class Reader {
     this.saying?.reply.cancel();
     const recent: Line[] = [];
     for (let i = this.recent.length - 1, room = SAY_CHARS; i >= 0 && (!recent.length || (room -= size(this.recent[i])) >= 0); i--) recent.unshift(this.recent[i]);
-    const reply = this.deps.model("say", sayMessages(this.deps.told(), { why, summary: this.summary, given: this.given, heard: transcript(recent) }), TOKENS.say);
+    const unsure = !recent.some((l) => l.who);
+    const reply = this.deps.model("say", sayMessages(this.deps.told(), { why, unsure, summary: this.summary, given: this.given, heard: transcript(recent) }), TOKENS.say);
     const mine = { reply, since: from };
     this.saying = mine;
     try {
       const take = parse(await reply.done);
-      if (this.saying === mine) this.offer("say", take?.suggestions.slice(0, 2) ?? [], from);
+      const texts = (take?.suggestions ?? []).filter((t) => !/^none\W*$/i.test(t)).slice(0, 2);
+      if (this.saying === mine) {
+        if (texts.length) this.offer("say", texts, from);
+        else this.strategy.unsaid();
+      }
     } catch (e) {
       if (this.saying === mine && needsSetup(e)) {
         this.blocked = true;

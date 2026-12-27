@@ -43,6 +43,13 @@ export const SAY_LONG_MS = 15_000;
 /** The same name or term calls again only after this long. */
 export const MENTION_MS = 60_000;
 
+/** Who asked isn't known (one microphone hears the whole room): it calls
+ * only once it has hung this long, nobody taking it up. */
+export const HANG_MS = 1_500;
+/** A line this long that asks nothing takes up what was asked; a shorter
+ * one ("嗯", "let me see") doesn't. */
+const REPLY_CHARS = 8;
+
 /** What calls for a fast read, the more pressing first. */
 export type Trigger = "mark" | "question" | "mention";
 const RANK: Record<Trigger, number> = { mark: 2, question: 1, mention: 0 };
@@ -58,7 +65,8 @@ export class Strategy {
   private retryAt = 0;
   private first = true;
 
-  private wanted: { why: Trigger; at: number } | null = null;
+  /** `unsure`: it may be the user's own words. */
+  private wanted: { why: Trigger; at: number; unsure: boolean } | null = null;
   private said = -Infinity;
   private mentioned = new Map<string, number>();
 
@@ -110,19 +118,22 @@ export class Strategy {
   }
 
   /** A line was said: does it call for something to say? `terms` are the
-   * user's (`termsOf`). The user's own lines never do. */
+   * user's (`termsOf`). The user's own lines never do; one whose speaker
+   * isn't known does until someone takes it up. */
   heard(line: Line, terms: string[], now: number) {
-    if (line.kind === "mark") return this.want("mark", now);
+    if (line.kind === "mark") return this.want("mark", now, false);
     if (line.kind || line.who === "me") return;
+    const unsure = !line.who, asked = asks(line.text);
+    if (unsure && this.wanted?.unsure && !asked && Array.from(line.text).length >= REPLY_CHARS) this.wanted = null;
     const named = terms.filter((term) => mentions(line.text, term) && now - (this.mentioned.get(term) ?? -Infinity) >= MENTION_MS);
     for (const term of named) this.mentioned.set(term, now);
-    if (asks(line.text)) this.want("question", now);
-    else if (named.length) this.want("mention", now);
+    if (asked) this.want("question", now, unsure);
+    else if (named.length) this.want("mention", now, unsure);
   }
 
-  private want(why: Trigger, now: number) {
+  private want(why: Trigger, now: number, unsure: boolean) {
     if (this.wanted && now - this.wanted.at < SAY_PAST_MS && RANK[this.wanted.why] > RANK[why]) return;
-    this.wanted = { why, at: now };
+    this.wanted = { why, at: now, unsure };
   }
 
   /** What the fast line reads for now, if anything: `out` is when the one
@@ -133,6 +144,7 @@ export class Strategy {
       this.wanted = null;
       return null;
     }
+    if (this.wanted.unsure && now - this.voice < HANG_MS) return null;
     if (now - this.said < SAY_GAP_MS[pace]) return null;
     if (out !== null && now - out < SAY_LONG_MS) return null;
     return this.wanted.why;
@@ -141,6 +153,11 @@ export class Strategy {
   saying(now: number) {
     this.said = now;
     this.wanted = null;
+  }
+
+  /** The fast read had nothing to say: the next needn't wait for it. */
+  unsaid() {
+    this.said = -Infinity;
   }
 }
 

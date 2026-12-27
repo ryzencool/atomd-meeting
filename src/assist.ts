@@ -109,13 +109,24 @@ const WHY: Record<Trigger, string> = {
   mark: "The user marked this moment as important.",
 };
 
-/** Something to say at once, from the last words. */
-export function sayMessages(told: Told, m: { why: Trigger; summary: string; given: string[]; heard: string }): Message[] {
+/** Who speaks isn't known: the same, not put down to the others. */
+const WHY_UNSURE: Record<Trigger, string> = {
+  ...WHY,
+  question: "Someone just asked something, and nobody has answered yet.",
+  mention: "Someone just named the user or something they care about.",
+};
+const OWN =
+  "One microphone hears the whole room, so the lines don't tell who speaks. First judge from the last words, what came before and what is known of the user who spoke them. When it was most likely the user themselves (asking the others, giving out work, introducing themselves), or it was put to someone else by name, nobody waits for the user: then answer only \"NONE\", and nothing else.";
+
+/** Something to say at once, from the last words; `unsure` when their
+ * speakers aren't known, and the model may find it was the user (NONE). */
+export function sayMessages(told: Told, m: { why: Trigger; unsure: boolean; summary: string; given: string[]; heard: string }): Message[] {
   return [
     {
       role: "system",
       content: prompt(told, [
-        WHY[m.why],
+        (m.unsure ? WHY_UNSURE : WHY)[m.why],
+        ...(m.unsure && m.why !== "mark" ? [OWN] : []),
         "Answer one or two lines, each \"SAY: \" and one short sentence the user can say aloud right now, about the last words. When the answer isn't known from the meeting, a way to take the question: what to check, by when, what to ask back. Never invent a fact.",
       ]),
     },
