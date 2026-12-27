@@ -68,7 +68,7 @@ function context(about: About): string[] {
 
 const BASE = (language: string) => [
   "You assist the user live in a meeting they are in, from its transcript (speech recognition: expect errors and homophones).",
-  "Lines may start with who speaks: ME: (the user), a name, a numbered speaker whose name isn't known (told by voice, sometimes wrongly; write it as the transcript does, or by the name when what was said makes it plain) or THEM: (someone else, not the user); unmarked lines are unknown. Lines marked (my note) or (I marked this as important) are the user's own: weigh them most.",
+  "Lines may start with who speaks: ME: (the user), a name, a numbered speaker whose name isn't known (told by voice, sometimes wrongly; write it as the transcript does, or by the name when what was said makes it plain) or THEM: (someone else, not the user; ME and THEM are marks, never words to write); unmarked lines are unknown. Lines marked (my note) or (I marked this as important) are the user's own: weigh them most.",
   `Write in ${language}. Be concrete, use the meeting's own names and numbers, no filler, no markdown.`,
 ];
 

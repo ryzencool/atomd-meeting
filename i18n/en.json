@@ -76,6 +76,7 @@
   "paused.disk": "Paused: the disk is full",
   "paused.interruption": "Paused by the system",
   "card.quiet": "Nothing heard for a while. Is the microphone muted?",
+  "card.deaf": "Speech recognition is interrupted. Still recording.",
   "card.setup": "No AI model set: transcript only",
   "card.hide": "Hide",
   "card.decisions": "Decisions",

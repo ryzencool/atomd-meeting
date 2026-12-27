@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { clock, type Line, nobody } from "./src/protocol";
-import { keyIn, renamed, settle, spoken, Voices } from "./src/speakers";
+import { keyIn, missed, renamed, settle, spoken, Voices } from "./src/speakers";
 
 const line = (from: number, ms: number, text: string, more: Partial<Line> = {}): Line => ({ at: clock(ms), ms, from, text, ...more });
 const piece = (startMs: number, endMs: number, speaker: string, text: string) => ({ startMs, endMs, speaker, text });
@@ -66,6 +66,29 @@ test("a room: everybody by number, nobody when there is one voice; words are nev
   expect(await after(lines, two, nobody(true), false)).toEqual([["1", "Could we ship it on Friday?"], ["2", "Friday works for the team."], ["", "Unheard entirely"]]);
   expect((await settle(lines, [two[0]], nobody(true), false)).size).toBe(0);
   expect((await settle(lines, [], nobody(true), false)).size).toBe(0);
+});
+
+test("what the live model missed while it failed comes from the audio, once, as whoever said it", async () => {
+  const lines = [
+    line(1_000, 4_000, "我先说一下上线的时间安排", { who: "me" }),
+    line(5_000, 8_000, "测试这边还需要三天", { who: "them", speaker: "1" }),
+    line(60_000, 63_000, "那我们下周一再对一次", { who: "me" }),
+  ];
+  const heard = [
+    piece(900, 3_900, "A", "我先说一下上线的时间安排"), piece(4_900, 7_900, "B", "测试这边还需要三天"),
+    piece(20_000, 24_000, "B", "客户昨天反馈了两个新的问题"), piece(25_000, 28_000, "A", "这两个问题我来跟进处理"),
+    piece(59_900, 62_900, "A", "那我们下周一再对一次"),
+  ];
+  const lost = missed(lines, heard, [{ from: 0, to: 40_000 }]);
+  expect(lost.map((l) => l.text)).toEqual(["客户昨天反馈了两个新的问题", "这两个问题我来跟进处理"]);
+  const to = await settle([...lines, ...lost], heard, nobody(), true);
+  expect(lost.flatMap((l) => to.get(l) ?? [l]).map((l) => l.speaker ?? l.who)).toEqual(["1", "me"]);
+  // Only part of a long piece: the sentences missed.
+  const long = [piece(20_000, 30_000, "B", "客户昨天反馈了两个新的问题，都和登录有关系，我们先看第一个。")];
+  expect(missed([line(20_500, 23_500, "客户昨天反馈了两个新的问题", { who: "them" })], long, [{ from: 0, to: 40_000 }]).map((l) => l.text)).toEqual(["都和登录有关系，我们先看第一个。"]);
+  // Nothing is looked for where the live model heard.
+  expect(missed(lines, heard, [])).toEqual([]);
+  expect(missed(lines, heard, [{ from: 50_000, to: 70_000 }])).toEqual([]);
 });
 
 test("an hour of lines, each found where it was said", async () => {

@@ -297,6 +297,7 @@ function Notices() {
         </Notice>,
       );
     }
+    if (h.deaf && h.state === "recording") out.push(<Notice text={say("card.deaf")} tone="warn" />);
     if (h.quiet) out.push(<Notice text={say("card.quiet")} tone="warn" />);
     if (h.setup) out.push(<Notice text={say("card.setup")} />);
     if (h.error) out.push(<Notice text={h.error} tone="warn" />);

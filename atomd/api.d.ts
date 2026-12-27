@@ -151,10 +151,10 @@ export type RecordedAudio = { path: string; size: number; durationMs: number };
  * @since API 2.0
  */
 export type Recorded = Transcript & { audio?: RecordedAudio };
-/** How a recording goes.
+/** How a recording goes. `error`: what is said isn't recognized now (the model can't be reached, or refuses); it records on and tries again (API 2.8).
  * @since API 2.0
  */
-export type RecordStatus = { session: number; state: "starting" | "recording" | "paused"; elapsedMs: number; level: number; pausedBy?: string | null };
+export type RecordStatus = { session: number; state: "starting" | "recording" | "paused"; elapsedMs: number; level: number; pausedBy?: string | null; error?: { code: string; message: string } | null };
 /** Another app using audio now: taking `input` (a microphone) or playing `output`. `id` is its bundle id on macOS.
  * @since API 2.0
  */

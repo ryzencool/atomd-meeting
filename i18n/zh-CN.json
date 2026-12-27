@@ -76,6 +76,7 @@
   "paused.disk": "磁盘空间不足，已暂停",
   "paused.interruption": "被系统打断，已暂停",
   "card.quiet": "一段时间没听到声音，麦克风是否静音？",
+  "card.deaf": "语音识别暂时中断，仍在录音",
   "card.setup": "未设置 AI 模型：只记转写",
   "card.hide": "收起",
   "card.decisions": "决定",

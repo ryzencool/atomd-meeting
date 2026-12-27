@@ -255,3 +255,40 @@ test("speakers told apart: live by their voices, after the meeting from its audi
   await app.waitUntil(() => file().includes("**Han**：Great"));
   expect(file().includes("Han tests it, Speaker 21 no.") && file().includes("- [ ] Han — tests")).toBe(true);
 });
+
+test("speech recognition out of reach: the card says so, and the audio brings what was missed", async () => {
+  const heard = [
+    { startMs: 1_000, endMs: 4_000, text: "The build is ready for you.", speaker: "B" },
+    { startMs: 20_000, endMs: 24_000, text: "Two customers reported a crash.", speaker: "B" },
+    { startMs: 25_000, endMs: 27_000, text: "I will look into it today.", speaker: "A" },
+    { startMs: 60_000, endMs: 62_000, text: "Thank you both.", speaker: "A" },
+  ];
+  for (const none of [false, true]) {
+    const { atomd, sent, answer } = withModel({}, () => "SUMMARY: A crash.", {
+      "atomd.recording.stop": () => ({ segments: [], audio: { path: "recordings/a.m4a", size: 1, durationMs: 62_000 } }),
+      "atomd.vault.attach": () => ({ path: "a.m4a", markdown: "![[a.m4a]]" }),
+      "atomd.voice.transcribe": () => ({ text: "", segments: heard }),
+    });
+    using app = await open("./App.tsx", { host: atomd.host, clock: {} });
+    const heads = () => atomd.panelPosts.map((p) => p.data as { kind: string; head?: { state: string; deaf: boolean; quiet: boolean } }).filter((d) => d.kind === "head").map((d) => d.head!);
+    const status = (elapsedMs: number, error: unknown) => app.host.send("atomd.recording.statusChanged", { session: 1, state: "recording", elapsedMs, level: 0.4, error });
+    const final = (text: string, startMs: number, endMs: number, from: string) => app.host.send("atomd.voice.final", { session: 1, segment: { text, startMs, endMs, from } });
+    await atomd.command(app, "meeting.start");
+    await app.waitUntil(() => heads().at(-1)?.state === "recording");
+    if (!none) await final("The build is ready for you.", 1_500, 4_500, "system");
+    await status(18_000, { code: "ERR_PROVIDER", message: "Audio queue full" });
+    await app.waitUntil(() => heads().at(-1)!.deaf);
+    await status(30_000, null);
+    await app.waitUntil(() => !heads().at(-1)!.deaf);
+    if (!none) await final("Thank you both.", 60_400, 62_500, "mic");
+    await app.clock!.runFor(3_000);
+    await atomd.command(app, "meeting.stop");
+    await app.waitUntil(() => sent.length > 0);
+    await answer(app);
+    await app.waitUntil(() => heads().at(-1)?.state === "idle");
+    const lines = [...atomd.notes.values()][0].split("## Transcript\n")[1].trim().split("\n");
+    expect(lines).toEqual(none
+      ? ["- `00:04` **Speaker 1**：The build is ready for you.", "- `00:24` **Speaker 1**：Two customers reported a crash.", "- `00:27` **Speaker 2**：I will look into it today."]
+      : ["- `00:04` **Speaker 1**：The build is ready for you.", "- `00:24` **Speaker 1**：Two customers reported a crash.", "- `00:27` **Me**：I will look into it today.", "- `01:02` **Me**：Thank you both."]);
+  }
+});

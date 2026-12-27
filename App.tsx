@@ -24,7 +24,7 @@ import {
   nobody, type Past, type People, type Show, whoOf,
 } from "./src/protocol";
 import { type Model, Reader, type Result, type Shown } from "./src/reader";
-import { renamed, settle, spoken, Voices } from "./src/speakers";
+import { missed, renamed, settle, spoken, Voices } from "./src/speakers";
 import { type Pace, TICK_MS } from "./src/strategy";
 
 type Settings = {
@@ -157,6 +157,13 @@ let flushing: ReturnType<typeof setTimeout> | null = null;
 let ticking: ReturnType<typeof setInterval> | null = null;
 /** When something was last heard (quiet microphones are told). */
 let heardAt = 0;
+/** While the live model failed: the audio is looked through for what was
+ * said then. */
+let gaps: { from: number; to: number }[] = [];
+/** What was said this long before a failure may be lost with it: a turn. */
+const LOST_MS = 45_000;
+/** It is told a little after it hears again. */
+const SLIP_MS = 5_000;
 /** Paused by the user: a call going quiet doesn't end it. */
 let pausedByUser = false;
 /** Started for a call it noticed: its end is noticed too. */
@@ -239,6 +246,7 @@ async function start(app?: string) {
   reader = new Reader({ now: Date.now, told, pace: () => prefs.pace, model, shown });
   answers = [];
   said = [];
+  gaps = [];
   voices = new Voices();
   people = nobody();
   elapsedMs = 0;
@@ -282,8 +290,13 @@ async function start(app?: string) {
     tick();
     if (head.state === "ending") return;
     if (reader) reader.paused = s.state === "paused";
-    const quiet = s.state === "recording" && Date.now() - heardAt > QUIET_MS && s.level < 0.02;
-    setHead({ state: s.state === "starting" ? "starting" : s.state, pausedBy: s.state === "paused" ? (s.pausedBy ?? null) : null, quiet });
+    if (s.error || head.deaf) {
+      const last = gaps[gaps.length - 1], from = Math.max(0, elapsedMs - LOST_MS);
+      if (last && last.to >= from) last.to = elapsedMs + SLIP_MS;
+      else gaps.push({ from, to: elapsedMs + SLIP_MS });
+    }
+    const quiet = !s.error && s.state === "recording" && Date.now() - heardAt > QUIET_MS && s.level < 0.02;
+    setHead({ state: s.state === "starting" ? "starting" : s.state, pausedBy: s.state === "paused" ? (s.pausedBy ?? null) : null, quiet, deaf: !!s.error });
   });
   // Ended not by us (the status bar's dot, the time limit, a failure): wrap up all the same.
   rec.onEnded((e) => {
@@ -362,17 +375,29 @@ async function name(voice: string, as: string | { me: true }) {
 }
 
 /** The audio read again whole, by a model that tells voices apart: who
- * said each line put right. Without one, or not in time, the lines stay
- * as they are. */
+ * said each line put right, and what the live model missed put in. Without
+ * one, or not in time, the lines stay as they are. */
 async function tellApart(from: string) {
-  const late = 45_000 + elapsedMs / 30;
+  const late = (gaps.length ? 120_000 : 45_000) + elapsedMs / 30;
   try {
     const heard = await Promise.race([
       voice.transcribe({ from }, { speakers: true, lang: prefs.lang || undefined }),
       new Promise<null>((done) => setTimeout(() => done(null), late)),
     ]);
     if (!heard) return console.warn("meeting: the speakers weren't told apart in time");
-    const to = await settle(said, heard.segments, people, recSource === "both", () => new Promise((next) => setTimeout(next, 0)));
+    const lost = missed(said, heard.segments, gaps);
+    const to = await settle([...said, ...lost], heard.segments, people, recSource === "both", () => new Promise((next) => setTimeout(next, 0)));
+    if (!said.some((l) => !l.kind)) {
+      for (const l of lost) for (const as of to.get(l) ?? [l]) add(as);
+      return await flush();
+    }
+    // Each after the line said before it.
+    const first = said[0], early = lost.filter((l) => l.ms < first.ms), as = (l: Line) => to.get(l) ?? [l];
+    for (const l of lost.slice(early.length)) {
+      const by = said.findLast((x) => x.ms <= l.ms) ?? first;
+      to.set(by, [...as(by), ...as(l)]);
+    }
+    if (early.length) to.set(first, [...early.flatMap(as), ...as(first)]);
     const rows = await correct(() => to);
     if (rows.size && head.note) await vault.process(head.note, (md) => withRows(md, rows));
   } catch (e) {

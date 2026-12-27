@@ -78,6 +78,8 @@ export type Head = {
   pausedBy: string | null;
   /** Recording, but nothing heard for a while: a muted microphone? */
   quiet: boolean;
+  /** What is said isn't recognized now; it records on. */
+  deaf: boolean;
   offer: Offer;
 };
 
@@ -125,7 +127,7 @@ export const PARTS_MAX = 40;
 export const ANSWERS_MAX = 20;
 
 export const head = (): Head => ({
-  state: "idle", note: null, app: null, setup: false, error: null, pausedBy: null, quiet: false, offer: null,
+  state: "idle", note: null, app: null, setup: false, error: null, pausedBy: null, quiet: false, deaf: false, offer: null,
 });
 
 export const blankHeard = (): Heard => ({ text: "" });

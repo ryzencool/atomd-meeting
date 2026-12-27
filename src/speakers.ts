@@ -92,6 +92,55 @@ type Run = { voice: string; from: number; size: number };
 
 /** The voices of `line` by the audio's reading, in order; null when its
  * words aren't in it. */
+/** Where the letters `mine` are in `chars` (-1: not there), and how many. */
+function matched(mine: string[], chars: string[]): { to: Int32Array; found: number } {
+  const to = align(mine, chars);
+  // A letter or two found alone say nothing: any words share those.
+  let found = 0;
+  for (let i = 0; i < to.length; ) {
+    let end = i + 1;
+    if (to[i] >= 0) while (end < to.length && to[end] === to[end - 1] + 1) end++;
+    if (to[i] >= 0 && end - i >= Math.min(to.length, SPACED.test(mine[i]) ? 3 : 2)) found += end - i;
+    else to.fill(-1, i, end);
+    i = end;
+  }
+  return { to, found };
+}
+
+/** The sentences of a piece, each about when it was said. */
+function sentences(s: Heard): { from: number; ms: number; text: string }[] {
+  const { startMs: from, endMs: to, text } = s;
+  if (from === undefined || to === undefined) return [];
+  let at = 0;
+  return (text.match(/[^，。！？；,.!?;]*[，。！？；,.!?;\s]+|.+$/gu) ?? []).map((part) => {
+    const start = at;
+    at += part.length;
+    const when = (n: number) => Math.round(from + ((to - from) * n) / text.length);
+    return { from: when(start), ms: when(at), text: part };
+  });
+}
+
+/** What the audio has and `lines` don't, said within one of `gaps` (while
+ * the live model failed): as lines in their order, whose isn't known yet. */
+export function missed(lines: Line[], heard: Heard[], gaps: { from: number; to: number }[]): Line[] {
+  const said = lines.filter((l) => !l.kind), out: Line[] = [];
+  for (const s of [...heard].sort((a, b) => (a.startMs ?? 0) - (b.startMs ?? 0))) {
+    let last: Line | null = null;
+    for (const { from, ms, text } of sentences(s)) {
+      const mine = letters(text).chars;
+      if (!mine.length) continue;
+      const near = said.filter((l) => l.ms >= from - SLACK_MS && (l.from ?? l.ms) <= ms + SLACK_MS);
+      const lost = gaps.some((g) => from < g.to && ms > g.from) &&
+        matched(mine, near.flatMap((l) => letters(l.text).chars).slice(0, NEAR_MAX)).found < mine.length * FOUND;
+      if (!lost) last = null;
+      else if (last) Object.assign(last, { at: clock(ms), ms, text: last.text + text });
+      else out.push((last = { at: clock(ms), ms, from, text }));
+    }
+  }
+  // A word or two alone is a word heard differently, not one missed.
+  return out.map((l) => ({ ...l, text: l.text.trim() })).filter((l) => letters(l.text).chars.length >= RUN_MIN);
+}
+
 function runsOf(line: Line, near: Heard[]): Run[] | null {
   const mine = letters(line.text);
   if (!mine.chars.length) return null;
@@ -101,16 +150,7 @@ function runsOf(line: Line, near: Heard[]): Run[] | null {
     chars.push(c);
     voices.push(s.speaker!);
   }
-  const to = align(mine.chars, chars);
-  // A letter or two found alone say nothing: any words share those.
-  let found = 0;
-  for (let i = 0; i < to.length; ) {
-    let end = i + 1;
-    if (to[i] >= 0) while (end < to.length && to[end] === to[end - 1] + 1) end++;
-    if (to[i] >= 0 && end - i >= Math.min(to.length, SPACED.test(mine.chars[i]) ? 3 : 2)) found += end - i;
-    else to.fill(-1, i, end);
-    i = end;
-  }
+  const { to, found } = matched(mine.chars, chars);
   if (found < mine.chars.length * FOUND) return byTime(line, near, mine.chars.length);
   // A word only one reading has goes with the one before it.
   let last = voices[to.find((j) => j >= 0)!];
@@ -207,7 +247,7 @@ export async function settle(lines: Line[], heard: Heard[], people: People, side
   for (const line of said) {
     const found = runs.get(line);
     if (!found) continue;
-    const mine = sides && line.who === "me", theirs = sides && !mine;
+    const mine = sides && line.who === "me", theirs = sides && line.who === "them";
     // What each stretch is; one that can't be so goes with its neighbour.
     let is = found.map((r) => ({
       ...r,

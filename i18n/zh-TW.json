@@ -76,6 +76,7 @@
   "paused.disk": "磁碟空間不足，已暫停",
   "paused.interruption": "被系統打斷，已暫停",
   "card.quiet": "一段時間沒聽到聲音，麥克風是否靜音？",
+  "card.deaf": "語音辨識暫時中斷，仍在錄音",
   "card.setup": "未設定 AI 模型：只記逐字稿",
   "card.hide": "收起",
   "card.decisions": "決定",
