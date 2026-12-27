@@ -17,7 +17,8 @@ await host.call("atomd.vault.create", { path: "Export/today.json", text: "{}" })
   included.
 - `vault.create` and `vault.write` take the content as UTF-8 `text`,
   base64 `data` or `from`, a file of its own folder (`${dataDir}`,
-  relative, as `data.unzip` takes it), at most 32 MB. `create` makes the
+  relative, as `data.unzip` takes it), at most 32 MB; a `from` that
+  `create` or `vault.attach` copies may be of any size. `create` makes the
   file and its folders and rejects when it exists; `write` replaces a
   file that exists, atomically: it never shows half written. An open note
   is written through its editor, only the blocks that change, as one undo

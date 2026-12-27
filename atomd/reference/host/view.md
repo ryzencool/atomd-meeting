@@ -77,7 +77,7 @@ Result: null
 Opens its tabs in windows of their own, kept on top when you allow it (API 2.0). Use call. Grant via contributes.views or capabilities.host.
 
 ```ts
-Data: { leaf: string; onTop?: boolean }
+Data: { leaf: string; onTop?: boolean; size?: { width: number; height: number } }
 Result: null
 ```
 

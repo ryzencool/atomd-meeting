@@ -10,9 +10,13 @@
 // The components wrap nsh/base for keyboard, focus and accessibility.
 // Use the same token classes and size helpers in the rest of the panel.
 
-import { Text as NshText, token, View } from "nsh";
+import { Canvas, signal, Text as NshText, token, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
-import { Button as BaseButton, Checkbox as BaseCheckbox, Input as BaseInput, Progress as BaseProgress, Switch as BaseSwitch } from "nsh/base";
+import {
+  Button as BaseButton, Checkbox as BaseCheckbox, DataTable as BaseDataTable, DatePicker as BaseDatePicker, Dialog as BaseDialog, Input as BaseInput,
+  Popover as BasePopover, Progress as BaseProgress, Radio as BaseRadio, RadioGroup as BaseRadioGroup, Select as BaseSelect, Sheet as BaseSheet,
+  Slider as BaseSlider, Switch as BaseSwitch, Tab as BaseTab, Tabs as BaseTabs, Tooltip as BaseTooltip,
+} from "nsh/base";
 
 // A corner written as atomd draws it by default, drawn at its role of the
 // theme's shape scale (radius-xs..xl), as atomd draws its own corners.
@@ -169,13 +173,13 @@ const BUTTON = {
   // The one action of a part: ink on the page, as atomd's primary button.
   primary: "h-8 min-w-18 px-3 items-center justify-center rounded-(--radius-ui) bg-foreground active:translate-y-px disabled:opacity-40",
   // A filled quiet action.
-  secondary: "h-7.5 px-3 justify-center bg-secondary hover:bg-accent active:bg-muted disabled:opacity-40",
+  secondary: "h-7.5 px-3 items-center justify-center bg-secondary hover:bg-accent active:bg-muted disabled:opacity-40",
   // An action among others: a hairline pill, as Settings' buttons.
-  outline: "h-7.5 px-3 justify-center border border-border hover:bg-accent active:bg-muted disabled:opacity-40",
+  outline: "h-7.5 px-3 items-center justify-center border border-border hover:bg-accent active:bg-muted disabled:opacity-40",
   // A quiet action: no fill until hovered, as atomd's toolbar buttons.
-  ghost: "h-8 px-2 justify-center rounded-(--radius-ui) hover:bg-accent active:bg-muted disabled:opacity-40",
+  ghost: "h-8 px-2 items-center justify-center rounded-(--radius-ui) hover:bg-accent active:bg-muted disabled:opacity-40",
   // One that deletes or can't be taken back.
-  danger: "h-7.5 px-3 justify-center border border-border hover:bg-accent active:bg-muted disabled:opacity-40",
+  danger: "h-7.5 px-3 items-center justify-center border border-border hover:bg-accent active:bg-muted disabled:opacity-40",
 } as const;
 
 const BUTTON_TEXT = {
@@ -233,11 +237,244 @@ export function Input(props: {
   );
 }
 
+// A small line drawing in a 16-point box: a check, a chevron.
+const CHECK = [4, 8.5, 7, 11.5, 12, 5];
+const CHEVRON = [5, 6.5, 8, 9.5, 11, 6.5];
+function Mark(props: { points: number[]; color: "primary-foreground" | "muted-foreground" }) {
+  return (
+    <Canvas
+      class="size-4"
+      draw={(cx) => {
+        cx.strokeStyle = String(token(props.color));
+        cx.lineWidth = 1.5;
+        cx.lineCap = cx.lineJoin = "round";
+        cx.beginPath();
+        for (let n = 0; n < props.points.length; n += 2) cx.lineTo(props.points[n], props.points[n + 1]);
+        cx.stroke();
+      }}
+    />
+  );
+}
+
+/** One of a list: its value, or its value and what it says. */
+export type Option = string | { value: string; label: string };
+const valueOf = (option: Option) => (typeof option === "string" ? option : option.value);
+const labelOf = (option: Option) => (typeof option === "string" ? option : option.label);
+
+// The box a control is pressed at, and the card what it opens is in.
+const FIELD = "h-8 px-2.5 flex-row items-center justify-between gap-2 rounded-(--radius-ui) border border-border hover:bg-accent disabled:opacity-40";
+const POPUP = "rounded-(--radius-md) border border-popover-edge bg-popover shadow-popover";
+
+function Trigger(props: { says?: string; placeholder?: string; disabled?: boolean; testID?: string }) {
+  return (
+    <BaseButton class={FIELD} disabled={props.disabled} testID={props.testID}>
+      <NshText class={`shrink line-clamp-1 ${props.says ? "text-foreground" : "text-placeholder"}`} style={textStyle("base")}>{props.says || props.placeholder || " "}</NshText>
+      <Mark points={CHEVRON} color="muted-foreground" />
+    </BaseButton>
+  );
+}
+
+/** One of a list of options, picked from a menu. */
+export function Select(props: { options: Option[]; value?: string; onChange: (value: string) => void; placeholder?: string; testID?: string }) {
+  return (
+    <BaseSelect
+      items={props.options.map((option) => ({ value: valueOf(option), title: labelOf(option) }))}
+      value={props.value ?? null}
+      onChange={(e) => e.value !== null && props.onChange(e.value)}
+      trigger={<Trigger says={props.options.filter((option) => valueOf(option) === props.value).map(labelOf)[0]} placeholder={props.placeholder} testID={props.testID} />}
+      popupClass={`${POPUP} p-1`}
+      backdropClass="bg-overlay"
+      itemClass="min-h-7.5 justify-center rounded-(--radius-xs) px-2 text-(length:--text-ui) text-foreground focus:bg-accent selected:font-medium selected:text-primary-text"
+    />
+  );
+}
+
+/** One of a few options, one under another. */
+export function Radio(props: { options: Option[]; value?: string; onChange: (value: string) => void }) {
+  return (
+    <BaseRadioGroup class="gap-2">
+      {props.options.map((option) => (
+        <BaseRadio class="group flex-row items-center gap-2" checked={props.value === valueOf(option)} onChange={() => props.onChange(valueOf(option))} accessibilityLabel={labelOf(option)}>
+          <View class="size-4 items-center justify-center rounded-full border border-checkbox-border group-checked:border-primary">
+            <View class="size-2 rounded-full group-checked:bg-primary" />
+          </View>
+          <NshText class="text-foreground" style={textStyle("base")}>{labelOf(option)}</NshText>
+        </BaseRadio>
+      ))}
+    </BaseRadioGroup>
+  );
+}
+
+/** One of a few options side by side, in a track. */
+export function Segmented(props: { options: Option[]; value?: string; onChange: (value: string) => void }) {
+  return (
+    <BaseTabs class="flex-row self-start gap-0.5 bg-muted p-0.5" style={{ borderRadius: radius(8) }}>
+      {props.options.map((option) => (
+        <BaseTab
+          class="group h-7 justify-center px-3 selected:bg-background selected:shadow-card"
+          style={{ borderRadius: radius(6) }}
+          selected={props.value === valueOf(option)}
+          onPress={() => props.onChange(valueOf(option))}
+        >
+          <NshText class="text-(length:--text-ui) text-muted-foreground group-selected:text-foreground">{labelOf(option)}</NshText>
+        </BaseTab>
+      ))}
+    </BaseTabs>
+  );
+}
+
+/** Tabs over a page: the one shown is `value`, what it shows is the page's. */
+export function Tabs(props: { tabs: Option[]; value?: string; onChange: (value: string) => void }) {
+  return (
+    <BaseTabs class="flex-row gap-4 border-b border-border">
+      {props.tabs.map((tab) => (
+        <BaseTab class="group h-8 justify-center border-b-2 border-transparent selected:border-primary" selected={props.value === valueOf(tab)} onPress={() => props.onChange(valueOf(tab))}>
+          <NshText class="text-muted-foreground group-selected:font-medium group-selected:text-foreground" style={textStyle("base")}>{labelOf(tab)}</NshText>
+        </BaseTab>
+      ))}
+    </BaseTabs>
+  );
+}
+
+/** A number picked by dragging, from `min` (0) to `max` (100). */
+export function Slider(props: { value: number; onChange: (value: number) => void; min?: number; max?: number; step?: number; label?: string }) {
+  return (
+    <BaseSlider
+      value={props.value}
+      min={props.min ?? 0}
+      max={props.max ?? 100}
+      step={props.step ?? 1}
+      onChange={(e) => props.onChange(typeof e.value === "number" ? e.value : e.value[0])}
+      accessibilityLabel={props.label ?? null}
+      trackClass="h-6 justify-center"
+      indicatorClass="h-1 rounded-full bg-input"
+      rangeClass="rounded-full bg-primary"
+      thumbClass="size-4 rounded-full border border-border bg-background shadow-card"
+    />
+  );
+}
+
+/** A text field of several lines, `rows` of them high (3). */
+export function Textarea(props: { value?: string; placeholder?: string; rows?: number; onChange?: (text: string) => void }) {
+  return (
+    <BaseInput
+      multiline
+      class="px-2.5 py-2 rounded-(--radius-ui) border border-border text-foreground"
+      style={{ ...textStyle("base"), minHeight: uiText(13 * 1.45) * (props.rows ?? 3) + 18 }}
+      value={props.value}
+      placeholder={props.placeholder}
+      onChange={props.onChange ? (e) => props.onChange?.(e.value) : undefined}
+    />
+  );
+}
+
+const WEEKDAYS = Array.from({ length: 7 }, (_, day) => new Date(2026, 1, 1 + day).toLocaleDateString(undefined, { weekday: "narrow" }));
+
+/** A day picked from a month's calendar: `value` is "2026-12-27", "" for none. */
+export function DatePicker(props: { value?: string; onChange: (day: string) => void; placeholder?: string; testID?: string }) {
+  return (
+    <BaseDatePicker
+      value={props.value || null}
+      onChange={(e) => props.onChange(typeof e.value === "string" ? e.value : "")}
+      trigger={<Trigger says={props.value} placeholder={props.placeholder} testID={props.testID} />}
+      popupClass={`${POPUP} p-3`}
+      backdropClass="bg-overlay"
+      headerClass="flex-row items-center justify-between pb-1"
+      rowClass="flex-row"
+      itemClass="group size-8 items-center justify-center rounded-(--radius-xs) hover:bg-accent selected:bg-primary data-outside:opacity-40"
+      renderItem={(item) => (
+        <NshText class={`text-(length:--text-ui) ${item.kind === "weekday" ? "text-muted-foreground" : item.today ? "font-semibold text-primary-text" : "text-foreground"} group-selected:text-primary-foreground`}>
+          {item.kind === "previous" ? "‹" : item.kind === "next" ? "›" : item.kind === "weekday" ? WEEKDAYS[item.value] : item.value}
+        </NshText>
+      )}
+    />
+  );
+}
+
+/** A dialog over the page while `open`. */
+export function Dialog(props: { open: boolean; onClose: () => void; title?: string; width?: number; children?: Children }) {
+  return (
+    <BaseDialog open={props.open} onOpenChange={(e) => e.open || props.onClose()} animation="fade" class="m-auto gap-3 rounded-(--radius-lg) border border-popover-edge bg-popover p-5 shadow-dialog" style={{ width: props.width ?? 400, maxWidth: "90%" }} backdropClass="bg-overlay">
+      {props.title ? <Heading level="h3" text={props.title} /> : null}
+      {props.children}
+    </BaseDialog>
+  );
+}
+
+/** A panel sliding in from an edge while `open` (`right`). */
+export function Drawer(props: { open: boolean; onClose: () => void; side?: "bottom" | "right" | "left" | "top"; title?: string; children?: Children }) {
+  const across = props.side === "bottom" || props.side === "top";
+  return (
+    <BaseSheet open={props.open} side={props.side ?? "right"} onOpenChange={(e) => e.open || props.onClose()} popupClass={`gap-3 bg-popover p-5 shadow-dialog ${across ? "" : "w-[320px] max-w-[85%]"}`} backdropClass="bg-overlay">
+      {props.title ? <Heading level="h3" text={props.title} /> : null}
+      {props.children}
+    </BaseSheet>
+  );
+}
+
+/** A button opening a card with its children. */
+export function Popover(props: { trigger: string; children?: Children; testID?: string }) {
+  return (
+    <BasePopover
+      popupClass={`${POPUP} gap-2 p-3`}
+      trigger={<BaseButton class={BUTTON.outline} style={{ borderRadius: radius(8) }} testID={props.testID}><NshText class={BUTTON_TEXT.outline}>{props.trigger}</NshText></BaseButton>}
+    >
+      {props.children}
+    </BasePopover>
+  );
+}
+
+/** Its children, with `content` shown over them when hovered. */
+export function Tooltip(props: { content: string; children?: Children }) {
+  return (
+    <View tooltip={<BaseTooltip class="rounded-(--radius-xs) bg-foreground px-2 py-1"><NshText class="text-background" style={textStyle("xs")}>{props.content}</NshText></BaseTooltip>}>
+      {props.children}
+    </View>
+  );
+}
+
+/** A column of a `DataTable`: which of a row's fields, its title and width. */
+export type TableColumn = { key: string; title?: string; width?: number; align?: "start" | "center" | "end" };
+
+/** Rows of records under their titles, any number of them: it scrolls in
+ * the height its `className` gives it (`h-80`). `sortable`: by a title's press. */
+export function DataTable<T extends object>(props: DataTableProps<T>) {
+  const sort = signal<{ key: string; direction?: "ascending" | "descending" } | null>(null);
+  const rows = () => {
+    const by = sort();
+    if (!by) return props.data;
+    const of = (row: T) => (row as Record<string, unknown>)[by.key] as string | number;
+    const turn = by.direction === "descending" ? -1 : 1;
+    return [...props.data].sort((a, b) => (of(a) === of(b) ? 0 : of(a) > of(b) ? turn : -turn));
+  };
+  return (
+    <BaseDataTable
+      class={props.className ?? "h-60"}
+      data={rows()}
+      columns={props.columns.map((column) => ({ ...column, sortable: props.sortable, grow: column.width ? null : 1 }))}
+      sort={sort()}
+      onSortChange={(e) => sort.set(e.sort)}
+      onRowPress={props.onRowPress ? (e) => props.onRowPress?.(rows()[e.row]) : undefined}
+      classes={{
+        root: "rounded-(--radius-md) border border-border",
+        header: "border-b border-border bg-muted",
+        headerCell: "px-3 justify-center text-(length:--text-ui) font-medium text-muted-foreground",
+        cell: "px-3 justify-center text-(length:--text-ui) text-foreground",
+        row: "border-b border-border",
+        rowHover: "bg-accent",
+      }}
+    />
+  );
+}
+type DataTableProps<T> = { data: T[]; columns: TableColumn[]; sortable?: boolean; className?: string; onRowPress?: (row: T) => void };
+
 /** On or off, in atomd's colors. */
 export function Switch(props: { checked: boolean; onChange: (on: boolean) => void; label?: string }) {
   return (
     <BaseSwitch
-      class="w-9 h-5 rounded-(--radius-full) bg-input checked:bg-primary"
+      class="w-9 h-5"
+      trackClass="w-9 h-5 p-0.5 rounded-(--radius-full) bg-input checked:bg-primary transition-colors"
+      thumbClass="size-4 rounded-(--radius-full) bg-background checked:translate-x-4 transition-transform"
       checked={props.checked}
       onChange={(e) => props.onChange(e.checked)}
       accessibilityLabel={props.label ?? null}
@@ -249,7 +486,13 @@ export function Switch(props: { checked: boolean; onChange: (on: boolean) => voi
 export function Checkbox(props: { checked: boolean; onChange: (on: boolean) => void; label?: string }) {
   return (
     <View class="flex-row items-center gap-2">
-      <BaseCheckbox checked={props.checked} onChange={(e) => props.onChange(e.checked)} accessibilityLabel={props.label ?? null} />
+      <BaseCheckbox
+        checked={props.checked}
+        onChange={(e) => props.onChange(e.checked)}
+        accessibilityLabel={props.label ?? null}
+        indicatorClass="size-4 items-center justify-center rounded-(--radius-xs) border border-checkbox-border checked:border-primary checked:bg-primary"
+        indicator={props.checked ? <Mark points={CHECK} color="primary-foreground" /> : undefined}
+      />
       {props.label ? (
         <View class="shrink" onPress={() => props.onChange(!props.checked)}>
           <NshText class="text-foreground" style={textStyle("base")}>{props.label}</NshText>

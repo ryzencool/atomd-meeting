@@ -43,10 +43,10 @@
     },
     "minApi": {
       "type": "string",
-      "description": "Minimum plugin API level as 1.N. The form 1.N.0 is also accepted. The atomd app version is set independently with minAtomdVersion.",
-      "pattern": "^1[.][0-9]+([.]0)?$",
+      "description": "Minimum plugin API level as 2.N. The form 2.N.0 is also accepted. The atomd app version is set independently with minAtomdVersion.",
+      "pattern": "^2[.][0-9]+([.]0)?$",
       "examples": [
-        "1.26"
+        "2.8"
       ]
     },
     "icon": {
@@ -248,7 +248,7 @@
           ]
         },
         "themes": {
-          "description": "Its themes, which Settings → General offers.",
+          "description": "Its themes, which Settings → Appearance offers.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/ThemeSpec"
@@ -271,7 +271,7 @@
           "default": null
         },
         "iconPacks": {
-          "description": "Its icon packs, which Settings → General offers (1.12.0).",
+          "description": "Its icon packs, which Settings → Appearance offers (1.12.0).",
           "type": "array",
           "items": {
             "$ref": "#/$defs/IconPackSpec"
@@ -279,7 +279,7 @@
           "default": []
         },
         "webClip": {
-          "description": "Its readers for web clips (1.45.0): sites that read their platform's\nlinks, and formats that settle every clip, in one script the share\nsheets run (docs/plugins.md, Web clips).",
+          "description": "Its readers for web clips (1.45.0): sites that read their platform's\nlinks, by rules (2.6) or by a script the share sheets run, and formats\nin that script, which settle every clip.",
           "anyOf": [
             {
               "$ref": "#/$defs/WebClipSpec"
@@ -500,13 +500,13 @@
           "$ref": "#/$defs/LocalizedText"
         },
         "when": {
-          "description": "A condition over platform, mobile, menu, documentOpen, documentPath, documentName, documentFolder, documentExtension, hasSelection, filePath, fileName, fileExtension, isFolder, fileCount, leafView, editorFocused, blockType, inList, listDepth, inCode, inTable, lineEmpty, atLineStart, atLineEnd, or context.<key>. See Command conditions in the plugin spec.",
+          "description": "A condition over platform, mobile, menu, documentOpen, documentPath, documentName, documentFolder, documentExtension, hasSelection, filePath, fileName, fileExtension, isFolder, fileCount, leafView, linkUrl, editorFocused, blockType, inList, listDepth, inCode, inTable, lineEmpty, atLineStart, atLineEnd, or context.<key>. See Command conditions in the plugin spec.",
           "type": [
             "string",
             "null"
           ],
           "default": null,
-          "maxLength": 500,
+          "maxLength": 4000,
           "examples": [
             "documentOpen",
             "hasSelection && !mobile",
@@ -537,7 +537,7 @@
           "type": "string"
         },
         "context": {
-          "description": "`app` (default): anywhere in the window, unless the focused control\nuses the key. `editor`: in the note editor, while the command's\n`when` holds; else the key goes on to the editor (Tab indents).",
+          "description": "`app` (default): anywhere in the window, unless the focused control\nuses the key. `editor`: in the note editor, while the command's\n`when` holds; else the key goes on to the editor (Tab indents).\n`system`: whichever app has the keyboard (desktop).",
           "anyOf": [
             {
               "$ref": "#/$defs/KeyContext"
@@ -558,7 +558,8 @@
       "type": "string",
       "enum": [
         "app",
-        "editor"
+        "editor",
+        "system"
       ]
     },
     "SettingSpec": {
@@ -756,6 +757,12 @@
           }
         },
         "pdf": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MenuEntry"
+          }
+        },
+        "link": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/MenuEntry"
@@ -1118,12 +1125,16 @@
       ]
     },
     "WebClipSpec": {
-      "description": "A plugin's readers for web clips (`contributes.webClip`): its script,\nwhich the share sheets' web view runs (it registers sites and formats\nwith `atomdSites`), the sites in it and the hosts each reads, and whether\nit registers a format.",
+      "description": "A plugin's readers for web clips (`contributes.webClip`): the sites it\nreads, each by rules or by the script, which a web view runs (it registers\nsites and formats with `atomdSites`), and whether that script registers a\nformat.",
       "type": "object",
       "properties": {
         "script": {
-          "description": "The script, inside the plugin.",
-          "type": "string"
+          "description": "The script, inside the plugin; needed by a format and by a site\nwithout rules.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "sites": {
           "type": "array",
@@ -1132,14 +1143,11 @@
           }
         },
         "format": {
-          "description": "It registers a format, run on every clip.",
+          "description": "Its script registers a format, run on every clip.",
           "type": "boolean",
           "default": false
         }
-      },
-      "required": [
-        "script"
-      ]
+      }
     },
     "WebClipSiteSpec": {
       "description": "A site a plugin reads (`contributes.webClip.sites`).",
@@ -1157,12 +1165,158 @@
           "items": {
             "type": "string"
           }
+        },
+        "patterns": {
+          "description": "The links it reads on them, all without: a path, `*` for one character\nor more (`/posts/*`), then the query's values it needs (`/item?id=*`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "rules": {
+          "description": "How to read its pages without a script.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipRules"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
         "id",
         "name",
         "hosts"
+      ]
+    },
+    "WebClipRules": {
+      "description": "A site's pages as data (`contributes.webClip.sites[].rules`, API 2.6).\nEverything but `content` is taken from what the page says about itself\n(JSON-LD, meta tags) when it isn't given.",
+      "type": "object",
+      "properties": {
+        "content": {
+          "description": "The text: every element it selects, in order.",
+          "$ref": "#/$defs/WebClipSelectors"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "author": {
+          "description": "Every one it selects.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "published": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tags": {
+          "description": "Every one it selects.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "site": {
+          "description": "The site's name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remove": {
+          "description": "What is left out of the text, each a CSS selector.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lazyImage": {
+          "description": "The attribute pictures loaded late keep their address in, when it is\nnone of the usual (`data-src`, `data-original`…).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "userAgent": {
+          "description": "Whom the page is asked for as: a desktop browser, or a phone's.",
+          "$ref": "#/$defs/WebClipAgent"
+        },
+        "render": {
+          "description": "Draw the page at once: its source never holds the text. Without it the\npage is drawn only when its source lacks `content`.",
+          "type": "boolean"
+        },
+        "waitFor": {
+          "description": "The page drawn is ready once this is there; `content` without it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebClipSelectors"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "content"
+      ]
+    },
+    "WebClipSelectors": {
+      "description": "A CSS selector, or several, of which the first that finds something\ncounts. `@name` after one takes that attribute instead of the text\n(`time@datetime`).",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "WebClipAgent": {
+      "type": "string",
+      "enum": [
+        "desktop",
+        "mobile"
       ]
     },
     "ToolbarItemSpec": {
@@ -1483,7 +1637,7 @@
       ]
     },
     "NavLayout": {
-      "description": "The phone's navigation bar on home and the lists it leads to\n(`docs/plugins.md`, Phone navigation bar): a capsule of up to three\nplaces at the start, and up to two at the end, the last of them on a\nfilled disc. A key names one of atomd's actions ([`NAV_ACTIONS`],\n`atomd.home`) or a ribbon button (`<plugin>.<ribbon id>`). The user's\nis setting `toolbar`, key `nav`; a plugin gives presets as a toolbar\nlayout's `nav`.",
+      "description": "The phone's navigation bar\n(`docs/plugins.md`, Phone navigation bar): a capsule of up to three\nplaces at the start, and up to two at the end, the last of them on a\nfilled disc. A key names one of atomd's actions ([`NAV_ACTIONS`],\n`atomd.search`) or a ribbon button (`<plugin>.<ribbon id>`). The user's\nis setting `toolbar`, key `nav`; a plugin gives presets as a toolbar\nlayout's `nav`.",
       "type": "object",
       "properties": {
         "leading": {
@@ -1654,7 +1808,7 @@
           "default": []
         },
         "role": {
-          "description": "What focusing its tab means (1.32.0): `document`, it becomes the\nworkspace's current document (`atomd.workspace.getContext`); or\n`companion`, it reads the context and leaves it as it was (chats,\npanels about the open note). By default `document` for a view with\n`extensions`, else `companion`. Or `home` (1.34.0): the vault's\nhome page, a pinned tab the ribbon's top button opens; one tab\n(a singleton), in the main area, opening no files.",
+          "description": "What focusing its tab means (1.32.0): `document`, it becomes the\nworkspace's current document (`atomd.workspace.getContext`); or\n`companion`, it reads the context and leaves it as it was (chats,\npanels about the open note). By default `document` for a view with\n`extensions`, else `companion`. Or `home` (1.34.0): the vault's\nhome page, which a button of the ribbon opens; one tab\n(a singleton), in the main area, opening no files.",
           "type": [
             "string",
             "null"

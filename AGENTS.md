@@ -159,10 +159,11 @@ on Developer mode and use `atomd plugin logs <id> --json`.
 | --- | --- |
 | `App.tsx` | Background entry: surfaces and event handlers |
 | `panels/*.tsx` | Panels: pages of its own (`kind: "app"` views), drawn with NSH |
-| `src/` | What the meeting card and the background share |
+| `src/` | What the meeting card and the background share; `strategy.ts` decides when the model reads, `reader.ts` does it |
 | `manifest.json` | Contributions, plugin identity, and `grants` for what the code can't show |
 | `nsh.json` | NSH entry and build number. atomd writes its capabilities: don't edit them |
-| `App.test.tsx` | Tests |
+| `evals/` | Replays a meeting against the reading strategy (`bun evals/run.mjs`, README) |
+| `*.test.ts(x)` | Tests |
 | `atomd/` | The SDK (`atomd plugin sync` overwrites it; keep your code out). `assets.ts` is generated from `manifest.json` |
 
 ## Porting from Obsidian or SiYuan

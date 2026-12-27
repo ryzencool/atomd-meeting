@@ -7,12 +7,14 @@ answered):
 |---|---|---|
 | `atomd.vault.queryFiles` | `{where?, select?, sort?, limit?, cursor?, total?}` | `{rows, next, total?, ready}`: a page of the vault's files, Markdown or not, from atomd's index (below, Querying files) |
 | `atomd.vault.queryTasks` | `{where?, select?, sort?, limit?, cursor?, total?}` | `{rows, next, total?, ready}`: a page of the tasks in the vault's Markdown files (below, Querying tasks) |
+| `atomd.vault.queryMarks` | `{where?, select?, sort?, limit?, cursor?, total?}` | `{rows, next, total?, ready}`: a page of the highlights and underlines in the vault's notes and PDFs (below, Querying marks; API 2.5) |
 | `atomd.vault.indexStatus` | | `{ready, files, markdown}`: whether atomd's vault index is complete, and how many files and Markdown files it holds |
 | `atomd.vault.read` | `{path, encoding?}` | `{path, size, hash, text}`: any file, `text` as UTF-8 (a file that isn't UTF-8 rejects); with `encoding: "base64"`, `data` in place of `text`. An open document is read as the user sees it (unsaved edits included). Rejects when there is no such file (below, Files) |
 | `atomd.vault.create` | `{path, text \| data \| from}` | `{path, size, hash}`: a new file and its folders, from UTF-8 `text`, base64 `data` or `from`, a file of its own folder. Rejects when the file exists. It isn't opened |
 | `atomd.vault.write` | `{path, text \| data \| from, ifHash?}` | `{path, size, hash}`: replaces a file's whole content, an open document's through its editor (one undo step). Rejects when there is no such file; with `ifHash`, rejects with `ERR_CONFLICT` when the file changed since that read (below, Files) |
 | `atomd.vault.batch` | `{ops: [{op: "create", path, text \| data \| from} \| {op: "write", path, ifHash?, text \| data \| from}]}` | `[{path, size, hash} \| {path, error}]`: each op as `vault.create` or `vault.write` does it, one after another, at most 1000. Each is its own: one that fails says why, by its path, and the rest go on. The vault and its index hear of them once, at the end: for many files, far faster than a call each (API 2.3) |
 | `atomd.vault.edit` | `{path, edits: [{find, replace}], ifHash?}` | `{path, size, hash}`: changes a text file in place; each `find` must occur once. An open note changes only in the blocks that differ, as one undo step, the rest of the file byte for byte; `ifHash` as `write` |
+| `atomd.vault.append` | `{path, text, ifHash?}` | `{path, size, hash}`: adds `text` at the end of a text file, the rest of it as it was (API 2.7): what is said, a log, entries as they come, without reading the file back. An open note changes as one undo step; `ifHash` as `write` |
 | `atomd.vault.stat` | `{path}` | `{path, isFile, isFolder, size, mtime, created}`, or `null` when nothing is there |
 | `atomd.vault.readMetadata` | `{path}` | `{frontmatter, frontmatterError?, frontmatterPosition, headings: [{level, text, line, position}], links: [{target, text, subpath?, line, original, position}], embeds: […as links], blocks: [{id, line, position}], tags, inlineTags: [{tag, position}], tasks: [{text, done, line, position}], sections: [{type, position}], listItems: [{parent, task?, position}]}` of a Markdown file as the user sees it, `null` for any other file (below) |
 | `atomd.vault.readBlocks` | `{path, limit?, cursor?}` | `{path, hash, blocks: [{index, kind, level?, parent, depth, headings, text, line, from, to, hash, id?}], next}`: a Markdown file's blocks as atomd's block tree has them, in document order, a page at a time (`limit`: default 1000, at most 5000). An open file is read as the user sees it. Granted with `atomd.vault.read` too. Rejects a file that isn't Markdown, a file over 8 MB, and when there is no such file (below, Blocks of a file) |
@@ -25,17 +27,20 @@ answered):
 | `atomd.vault.attach` | `{to, name, data?, from?, mime?}` | `{path, link, markdown}`: a new attachment of Markdown file `to`, from base64 `data` or `from`, a file of its own folder (below, Files) |
 | `atomd.vault.relink` | `{path, from, to}` | `{path, count, hash}`: in note `path`, the links, images and embeds that lead to `from` (a vault path, or an `http(s)` address as written) lead to `to` instead (a vault path or an `http(s)` address); `count` of them changed (below, Attachments added) |
 | `atomd.editor.read` | | `{path, text, hash, selection}` of the document open in the editor as typed (unsaved edits included), `selection` the selected text or `null`; `null` when none is open |
-| `atomd.data.download` | `{url, to, sha256?, headers?}` | `{path, size, sha256}`: the file at `url` (one its `network` capability allows, redirects included) written to `to` in its own folder, `${dataDir}` (below, Large data). Streamed to disk, never through the JS heap; with `sha256` it rejects any other file. 1 GB at most |
-| `atomd.data.unzip` | `{from, to, include?}` | `{files, bytes}`: the zip `from` unpacked into the folder `to`, both in its own folder; `include` keeps the entries matching one of its globs (`*` within a name, `**` across). 2 GB unpacked at most |
-| `atomd.data.pick` | `{to, title?, filters?, multiple?}` | `[{path, name, size}]`, or `null` when cancelled: the system's open dialog, the picked files copied into the folder `to` of its own folder (below, Large data). `filters` is `[{name?, extensions}]` (`["zip"]`); `multiple` lets the user pick several. 2 GB a file at most |
+| `atomd.data.download` | `{url \| parts, to, sha256?, headers?, progress?}` | `{path, size, sha256}`: the file at `url`, or the one its `parts` make (addresses its `network` capability allows, redirects included), written to `to` in its own folder, `${dataDir}` (below, Large data). Streamed to disk, never through the JS heap; with `sha256` it rejects any other file. Of any size the disk has room for (256 MB stay free). With `progress` it hears `atomd.data.progress` as the file comes |
+| `atomd.data.cancelDownload` | `{to}` | `null`: stops its download into `to`, which then rejects with `ERR_CANCELLED` and leaves no file. Nothing when none is under way |
+| `atomd.media.write` | `{to, tracks: [{from, kind}], cover?}` | `{path, size}`: writes the MP4 `to` of tracks taken from MP4 and TS files, with the picture `cover`, all in its own folder (below, Large data) |
+| `atomd.web.render` | `{url, ready?, show?, userAgent?, timeout?}` | `{html, url, ready}`: the web page at `url` drawn where no one sees it, as its own scripts make it (below, Web pages) |
+| `atomd.data.unzip` | `{from, to, include?}` | `{files, bytes}`: the zip `from` unpacked into the folder `to`, both in its own folder; `include` keeps the entries matching one of its globs (`*` within a name, `**` across). Of any size the disk has room for: it rejects before it would leave under 256 MB free |
+| `atomd.data.pick` | `{to, title?, filters?, multiple?}` | `[{path, name, size}]`, or `null` when cancelled: the system's open dialog, the picked files copied into the folder `to` of its own folder (below, Large data). `filters` is `[{name?, extensions}]` (`["zip"]`); `multiple` lets the user pick several. Files of any size |
 | `atomd.view.render` | `{leaf?, view?, content}` | replaces what a view's tab (`leaf`) shows, or its spec settings page while it is open (`view: "settings"`). One of the two is required |
-| `atomd.toast.show` | `{message}` | a toast |
+| `atomd.toast.show` | `{message, path?, action?, failed?}` | a toast. `path` (in the vault) is the file it is about: it says so and opens it. `failed: true` when the message says what didn't work, so it isn't shown as done. `action` is a button's title ("Try again"): the call is then answered once the toast went, `true` when the button was pressed, else `false`. The SDK's `toast.offer` does this |
 | `atomd.vault.rename` | `{from, to}` | `{path, updated: [path]}`. Renames a note or any other file: a table, a plugin's file, an attachment; a note stays a note (`.md`) and nothing else becomes one. Rejects when `to` exists. A note's attachment folder and own links follow; the links to the file in other notes follow too (below), which `updated` lists. The tab showing it follows (an open note or table keeps its unsaved edits), and a plugin's file tab hears `view.renamed`. Accepts a folder too, answering `{path, updated: number}`, counting notes whose links changed. |
 | `atomd.menu.setItems` | `{submenu, items}` | `null`. The items of one of its submenus, `[{id, title, icon?, checked?, disabled?}]` (at most 100; `null` or `[]`: none) (below, Menus) |
 | `atomd.dialog.show` | `{id, title, spec?, view?, data?, size?, width?, height?, buttons?}` | `{button, values, state?, value?}` or `null`: a dialog of its own spec, or of its TSX panel `view` (`view`, `data`, `size`, `height`, `value`; below, Modals) |
 | `atomd.dialog.close` | `{id, button?, value?}` | `null`. Closes its modal `id`; `value` is what it answers with |
 | `atomd.commands.list` | | `[{id, title, plugin, available}]`: atomd's commands and those of the on plugins (below, Running commands) |
-| `atomd.pins.list` | | `{enabled, pins: [{path, folder}]}`: the notes and folders the user pinned (core plugin Pinned), in the sidebar's order; `enabled: false` and none while Pinned is off |
+| `atomd.pins.list` | | `{enabled, pins: [{path, folder}]}`: the notes and folders the user pinned (core plugin Bookmarks), in the sidebar's order; `enabled: false` and none while Bookmarks is off |
 | `atomd.commands.run` | `{id}` | `true`, or `false` when the command's `when` doesn't hold. Runs atomd's command or another plugin's as the user would, as Obsidian's `executeCommandById`. Granted by name. |
 | `atomd.commands.setContext` | `{key, value}` | `null`. One of its context keys for commands' `when` (above, Command conditions) |
 | `atomd.editor.insert` | `{path, text}` | `null`. Inserts at the open note's cursor, over the selection, as one undo step. Text with a line break is read as Markdown and pasted as blocks. Rejects when `path` isn't an open note. |
@@ -50,18 +55,18 @@ answered):
 | `atomd.storage.usage` | `{scope?}` | `{bytes, limit}` |
 | `atomd.menu.show` | `{items: [{id, label, icon?, checked?, disabled?, danger?} \| {separator: true}], at?}` | the `id` of the item chosen, or `null` when the menu closed without a choice. atomd's own menu (a sheet on a phone): from a panel at `at`, a point of the panel (`e.pagePosition` of the press that asked for it), else at the top of the window. One per panel: a new one closes the last, which answers `null`. At most 200 items |
 | `atomd.menu.showFile` | `{path, inside?, at?}` | `null` as it closes. atomd's own menu of the file or folder at `path` (`""` the vault's top), the one its row in the sidebar has, other plugins' `file` menu entries in it; with `inside`, what can be made in folder `path`, as a right click on the sidebar's empty space shows. Its items act themselves. From a panel at `at` (`e.pagePosition` of an `onContextMenu`), else at the top of the window; one per panel, as `menu.show`. Desktop only: it fails where atomd has no file menus |
-| `atomd.voice.listModels` | | `[{id, name, provider, stt, tts, listen, local}]`: the speech models there are (below, Voice). `id` is what `model` takes |
-| `atomd.voice.transcribe` | `{from?, path?, model?, lang?, timestamps?, prompt?}` | `{text, lang?, durationMs?, segments: [{startMs?, endMs?, text}]}`: the audio `from` (a file of its own folder) or `path` (a file of the vault, if it may call `atomd.vault.read`) as text. 100 MB at most |
+| `atomd.voice.listModels` | | `[{id, name, provider, stt, tts, listen, speakers, local}]`: the speech models there are (below, Voice). `id` is what `model` takes |
+| `atomd.voice.transcribe` | `{from?, path?, model?, lang?, timestamps?, speakers?, prompt?}` | `{text, lang?, durationMs?, segments: [{startMs?, endMs?, text, speaker?}]}`: the audio `from` (a file of its own folder) or `path` (a file of the vault, if it may call `atomd.vault.read`) as text; with `speakers` (API 2.8) by a model that tells voices apart, `ERR_NO_MODEL` when there is none. 100 MB at most |
 | `atomd.voice.speak` | `{text, model?, voice?, rate?, format?, to?}` | with `to` (a file of its own folder), `{path, size}` once the audio is written there; without, `{id}` at once, then it is read aloud and `atomd.voice.ended` follows. 16 KB of text at most |
 | `atomd.voice.stopSpeaking` | `{id}` | `null`: its speech `id` stops (`voice.ended`, `reason: "stopped"`) |
 | `atomd.voice.startListening` | `{model?, lang?, partial?, maxMs?}` | `{session, model}`: the microphone listens (the system asks the user the first time); what is said comes as `voice.partial` and `voice.final`. One session in the app at a time (`ERR_MIC_BUSY`); `maxMs` 5 minutes, at most 30 |
 | `atomd.voice.stopListening` | `{session}` | the transcript, as `transcribe`'s, once the last of what was said is recognized |
 | `atomd.voice.cancelListening` | `{session}` | `null`: it ends now, what was not reported dropped |
 | `atomd.recording.listSources` | | `["mic", "system", "both"]`: what this device records (below, Voice) |
-| `atomd.recording.start` | `{source?, model?, lang?, maxMs?}` | `{session, model, source}`: a recording starts (`source` default `mic`; `system` and `both` ask the user first, once per plugin); its text comes as `voice.partial` and `voice.final`, how it goes as `recording.statusChanged`. One in the app (`ERR_MIC_BUSY`); `maxMs` 4 hours, at most 12; `model: "none"` only records |
+| `atomd.recording.start` | `{source?, model?, lang?, maxMs?}` | `{session, model, source}`: a recording starts (`source` default `mic`; `system` and `both` ask the user first, once per plugin); its text comes as `voice.partial` and `voice.final` (`both`: each side recognized apart, its text with `from`), how it goes as `recording.statusChanged`. One in the app (`ERR_MIC_BUSY`); `maxMs` 4 hours, at most 12; `model: "none"` only records |
 | `atomd.recording.pause` | `{session}` | `null` |
 | `atomd.recording.resume` | `{session}` | `null` |
-| `atomd.recording.stop` | `{session, to?}` | `{text, segments, audio?: {path, size, durationMs}}` once the last of it is recognized; with `to` (an `.m4a` of its own folder) the recording is kept there, else deleted |
+| `atomd.recording.stop` | `{session, to?}` | `{text, segments, audio?: {path, size, durationMs}}` once the last of it is recognized, `segments` in time order (`both`: each with `from`); with `to` (an `.m4a` of its own folder) the recording is kept there, else deleted |
 | `atomd.recording.cancel` | `{session}` | `null`: it ends now, the recording deleted |
 | `atomd.audio.listApps` | | `[{pid, id, name, input, output}]`: the other apps using audio now, taking `input` (a microphone) or playing `output` (docs/voice.md, Apps using audio). `id` is the bundle id on macOS; empty where atomd can't tell (macOS 14+ only for now) |
 | `atomd.schedules.set` | `{id, at?, cron?, every?, notify?, data?, missed?}` | `{id, next}`: wakes the plugin at set times, once (`at`), on a cron rule or every so many seconds, kept on this device; `next` when it is due next, ms (below, Schedules) |
@@ -83,7 +88,7 @@ answered):
 | `atomd.dialog.prompt` | `{title, placeholder?, value?, multiline?, confirmLabel?}` | the text, or `null` when cancelled |
 | `atomd.dialog.confirm` | `{title, message?, confirmLabel?, danger?}` | `true`, or `false` when cancelled |
 | `atomd.dialog.pick` | `{title?, placeholder?, items: [{id, label, detail?, icon?}]}` | the chosen item's `id`, or `null` when cancelled. At most 5000 items, filtered fuzzily as the user types. |
-| `atomd.statusBar.set` | `{id?, text, tooltip?, icon?}` | posted: one of its items in the status bar; `{text: null}` (or no `text`) removes it. `id` names one of up to 4 items; without it, its first |
+| `atomd.statusBar.set` | `{id?, text, tooltip?, icon?, path?}` | posted: one of its items in the status bar, `path` the file it is about; `{text: null}` (or no `text`) removes it. `id` names one of up to 4 items; without it, its first |
 | `atomd.vault.delete` | `{path}` | `null`, once the note (or a folder, with all in it) is in the trash (below). Rejects when there is no such note or folder. Only by name (above). |
 | `atomd.vault.createFolder` | `{path}` | `{path}`: a new folder, and those above it. Rejects when the path exists |
 | `atomd.vault.queryRows` | `{path, table?, view?, where?, sort?, limit?, offset?}` | `{rows: [{id, title, file?, cells: {<field id>: value}}], fields: [{id, name, type, options?, readOnly}], total}`: a data table's rows, `table` a file's other table by name or id, `view` a view's filter and sort (by name), `where` cells by field id that must hold the values, `sort` field ids (`{field, desc}`). Only for tables its shown blocks' inputs bind, or any with `vault.read` (below, Blocks) |
@@ -109,7 +114,7 @@ answered):
 | `atomd.editor.replaceSelection` | `{path, text}` | `null`. Replaces the open note's selection with `text` (inserts it at the cursor when nothing is selected), as one undo step; text with a line break is read as Markdown and pasted as blocks, as `editor.insert`. Rejects when `path` isn't an open note. |
 | `atomd.ui.math` | `{key, src, width, height, baseline?}` or `{key, error}` | posted: the picture of the formula `atomd.math.render` asked for (below, Formulas). atomd refuses and logs a picture that can't be shown or a key it hasn't asked this plugin to draw. |
 | `atomd.ui.block` | `{key, spec}` | posted: what the code block or embed with `key` shows. `spec` is a UI spec (Views), at most 500 elements. atomd refuses and logs a spec that isn't valid or a key it hasn't asked this plugin to draw. |
-| `atomd.spec.check` | `{spec}` or `{path}` | `{problems, layout}`: what is wrong in a UI spec (an object, or its JSON text) or a `.ui.json` file in the vault: `problems` the catalog's (types, props, state paths, actions, as docs/ui-specs.md, Validation), `layout`, for a file shown, its elements running past the screen's edge or squeezed to nothing where it shows. For an AI writing specs, as atomd's own repair loop does. Granted by name |
+| `atomd.spec.check` | `{spec}` | `{problems, layout}`: `problems`, what the catalog finds wrong in a UI spec (an object, or its JSON text): types, props, state paths, actions, as docs/ui-specs.md, Validation. For an AI writing specs. Granted by name. It once took the `{path}` of a `.ui.json` file; atomd draws none now, so `path` rejects with an error that says so, and `layout` is always empty |
 | `atomd.spec.catalog` | | `{prompt}`: the UI spec catalog as atomd tells an AI: its types, props, actions, rules and the components and actions of the plugins that are on. Granted by name |
 | `atomd.toolbar.set` | `{item, icon?, title?, active?, disabled?, hidden?, open?}` | posted: the state of one of its toolbar items (below, Toolbars). A plugin with `toolbarItems` may post it without declaring it. |
 | `atomd.editor.getSelection` | `{path}` | `{path, from, to, empty, text, markdown, marks, block, inTable, cells, size}` of the open note's selection (below, Toolbars). Rejects when `path` isn't an open note. |
@@ -119,10 +124,10 @@ answered):
 | `atomd.view.list` | | `[{leaf, view, title, visible, focused}]`: its tabs (above) |
 | `atomd.view.setState` | `{leaf, state}` | `null`. What its tab keeps to come back (above) |
 | `atomd.view.setTitle` | `{leaf, title?, icon?}` | `null`. Its tab's title and icon (above) |
-| `atomd.view.setHeader` | `{leaf, header}` | `null`. The bar at the top of a panel's tab, drawn by atomd (Panels, The tab's bar): `header` is `{crumbs?, status?, actions?}`, or `null` for none. Rejects over 6 crumbs or 8 actions, an action without `id` or `icon` |
+| `atomd.view.setHeader` | `{leaf, header}` | `null`. The bar at the top of a panel's tab, drawn by atomd (Panels, The tab's bar): `header` is `{crumbs?, status?, actions?, live?}`, or `null` for none. Rejects over 6 crumbs or 8 actions, an action without `id` or `icon` |
 | `atomd.view.setContext` | `{leaf, context}` | `null`. What its tab shows, for `workspace.getContext` (above) |
 | `atomd.view.move` | `{leaf, placement}` | `null`. Moves a tab between the main area and the docks (above) |
-| `atomd.view.popOut` | `{leaf, onTop?}` | `null`. Moves one of its tabs to a window of its own, kept on top when the user allows it (above) |
+| `atomd.view.popOut` | `{leaf, onTop?, size?}` | `null`. Moves one of its tabs to a window of its own, kept on top when the user allows it (above) |
 | `atomd.panel.post` | `{data, view?, leaf?}` | posted: a message between its panels and its background engine (above, Panels). A plugin with panels gets it without declaring it. |
 | `atomd.suggest.query` | `{seq, items: [{label, detail?, icon?, insert?, id?}]}` | `null`. The items for the query `seq` of `atomd.suggest.query` (below, Suggestions as you type); called or posted. A plugin with `contributes.suggest` gets it without declaring it. |
 | `atomd.editor.setSelection` | `{path, from, to?, scroll?, focus?}` | `{from, to}`: selects `from`..`to` (a cursor without `to`), positions as `editor.getSelection` gives them, each end moved to the nearest text; scrolls it into view and focuses the editor unless `scroll`/`focus` is `false`. Rejects a range outside the note, or when `path` isn't an open note |
@@ -435,6 +440,45 @@ always includes `path`. The default projection also includes `line`, `text`,
 - Missing values sort last in either direction. `path` and `line` break
   ties. `total` counts tasks that match across all pages.
 
+#### Querying marks
+
+`vault.queryMarks` (API 2.5) gathers the vault's highlights and
+underlines without reading every note: a note's `==words==`,
+CriticMarkup's `{==words==}{>>comment<<}` and `<u>words</u>` (outside
+code, math and HTML),
+and each PDF's marks, kept in its `<file>.pdf.annotations.md` (PDF pages,
+Annotations). The notes stay where they are kept; the index reads them.
+
+```ts
+const { rows, next } = await host.call("atomd.vault.queryMarks", {
+  where: { and: [{ field: "pdf", op: "exists" }, { field: "kind", value: "underline" }] },
+  select: ["text", "comment", "pdf", "page", "link"],
+  sort: { field: "file.mtime", desc: true },
+  limit: 50,
+});
+```
+
+Conditions, operators and paging are those of files. Each row has `path`
+(the note it is in); without `select`, `line`, `kind`, `place`, `text`,
+`comment`, `color`, `pdf`, `page` and `id` too.
+
+- `kind` is `highlight` or `underline` (a note's `<u>words</u>`). `place`
+  is `words`; a PDF's mark may be a `region` or a line drawn (`ink`),
+  whose `text` is `""`.
+- `text` is the words: a PDF's as on the page, a note's as written
+  (Markdown), at most 2000 bytes. `comment` is a PDF mark's comment or a
+  CriticMarkup comment, else `null`. `color` is a board color `"1"`…`"6"`
+  or `#rrggbb`, `null` for the default.
+- `pdf` and `page` (from 1) say which PDF and page; `null` for a note's.
+- `id` is the block id the mark is linked by (a PDF mark's own; a note's
+  block's `^id`), else `null`. Select `link` for where a link to it leads:
+  `book.pdf#page=3&ann=<id>`, or `Notes/Plan#^<id>`.
+- Marks keep no time of their own: sort by their note's `file.mtime` or
+  `file.created` (ms). `tag` is the note's tags; `file.frontmatter.<key>`
+  its properties. Select `file.tags`, `file.mtime`, `file.created` or
+  `file.frontmatter` to have them under `file`.
+- `path` and the mark's place in the note break ties.
+
 `vault.setTask` takes `{path, line, status?, text?, expect?, doneDate?,
 above?, below?, seq?}`.
 It changes the checkbox character, the first-line text, or both in one edit,
@@ -461,4 +505,11 @@ News of atomd's state (`editor.fileChanged`, `editor.edited`, `editor.selectionC
 panels shown, each an engine of its own (panels; before,
 `settings.changed` and `app.changed` only). A panel reads the state it starts
 with, then follows this news. Events addressed to the plugin (a command, a
-view's control, a paste, a code block) go to its background only.
+view's control, a paste, a code block) go to its background only. What
+answers a call over time goes to the engine that made the call, a panel's
+or a component's as the background's: a streamed chat's
+`ai.delta` and `ai.done`, a microphone session's `voice.partial`,
+`voice.final` and `voice.ended`, a speech's `voice.ended`, a recording's
+`recording.statusChanged` and `voice.ended`. When that engine stops (its
+panel closed), a streamed chat stops with it; a session or a recording
+goes on, and the plugin can still stop it by its id from another engine.

@@ -5,6 +5,6 @@
 Shows notices (API 2.0). Use call or post. Grant via name or matching pattern in capabilities.host.
 
 ```ts
-Data: { message: string }
-Result: null
+Data: { message: string; path?: string; action?: string; failed?: boolean }
+Result: boolean | null
 ```

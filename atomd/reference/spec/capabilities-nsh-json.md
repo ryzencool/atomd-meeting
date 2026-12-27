@@ -52,7 +52,9 @@ declaration, with these limits:
 
 A plugin that is on but declares something else than was approved (an
 update, a rebuild) isn't started: Settings shows what is new and an
-**Allow** button, which approves the new declaration and starts it.
+**Allow** button, which approves the new declaration and starts it. A
+command or menu entry of it asks on the spot: allowed there, the plugin starts
+and does it.
 Two things a plugin may do only once the user said yes while it runs,
 asked the first time it tries: record other apps' sound
 (`atomd.recording.start` with `system` or `both`) and keep a tab above

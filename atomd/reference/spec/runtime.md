@@ -9,6 +9,9 @@
   should follow the user to their other devices in `synced` settings.
 - Limits: heap 64 MB, 500 ms per call, 5 s to load, 20 000 nodes. Async
   work (a child process, `fetch`) isn't counted, only JS running.
+- While it runs, its settings page says how much memory its JS heap holds
+  (read every 2 s while the page shows; an engine nobody looks at isn't
+  measured).
 - `host.params` includes `api: 2`, `apiVersion` (the host's API level, e.g. `"2.0"`), `pluginId` and `vault`.
   Use `apiVersion` to detect the host's API level. `locale` gives the app's language as a BCP 47 tag
   (`en-US`, `zh-CN`, `zh-TW`) and `theme` gives `{mode: "light" | "dark", id}`

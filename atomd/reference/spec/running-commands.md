@@ -24,6 +24,7 @@ plugin's (its id in `contributes.commands`):
 | `atomd:rename-note` | puts the caret in the open note's title, its name selected: Return renames the file |
 | `atomd:editor-block-<kind>` | turns the block into `<kind>`: `text`, `h1`…, the lists, `quote`, `code`… (as the toolbar's Turn into) |
 | `atomd:new-database` | opens 新建数据库 for the current folder: its name, and whether the folder's notes are the rows |
+| `atomd:new-app` | asks what a small app should do, then has the AI write it as a `.ui.tsx` file in the current folder |
 | `atomd:delete-note`, `atomd:copy-path`, `atomd:show-in-finder`, `atomd:open-to-the-right` | the open note's More menu |
 | `atomd:reveal-in-sidebar`, `atomd:collapse-folders` | the sidebar shows the open note; closes every folder |
 

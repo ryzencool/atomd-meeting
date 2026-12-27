@@ -14,7 +14,7 @@ Result: VoiceModel[]
 Turns audio into text with your AI providers (API 2.0). Use call. Grant via name or matching pattern in capabilities.host.
 
 ```ts
-Data: { from?: string; path?: string; model?: string; lang?: string; timestamps?: boolean; prompt?: string }
+Data: { from?: string; path?: string; model?: string; lang?: string; timestamps?: boolean; speakers?: boolean; prompt?: string }
 Result: Transcript
 ```
 

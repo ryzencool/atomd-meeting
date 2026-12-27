@@ -126,20 +126,20 @@ export type Metadata = {
  */
 export type MenuItem = { id: string; title: string; icon?: string; checked?: boolean; disabled?: boolean };
 export type PickItem = { id: string; label: string; detail?: string; icon?: IconName };
-/** A speech model: `id` is what `model` takes (`<provider>/<model>`, `system/default`).
+/** A speech model: `id` is what `model` takes (`<provider>/<model>`, `system/default`); `speakers`: it tells whose voice each segment of a file is (API 2.8).
  * @since API 2.0
  */
-export type VoiceModel = { id: string; name: string; provider: string; stt: boolean; tts: boolean; listen: boolean; local: boolean };
-/** What was said; times in milliseconds when the model gives them.
+export type VoiceModel = { id: string; name: string; provider: string; stt: boolean; tts: boolean; listen: boolean; speakers?: boolean; local: boolean };
+/** What was said; times in milliseconds when the model gives them; a `both` recording's says `from`: `mic` (the user) or `system` (the others); `speaker` is whose voice it is, by the model's own label, when it tells them apart (API 2.8).
  * @since API 2.0
  */
-export type TranscriptSegment = { startMs?: number; endMs?: number; text: string };
+export type TranscriptSegment = { startMs?: number; endMs?: number; text: string; from?: "mic" | "system"; speaker?: string };
 export type Transcript = { text: string; lang?: string; durationMs?: number; segments: TranscriptSegment[] };
 /** Why a microphone session or recording (`session`) or speech (`id`) ended: `done` of itself, `stopped`, `cancelled`, `maxMs`, or `error`; a recording's `audio`, where it was kept.
  * @since API 2.0
  */
 export type VoiceEnded = { session?: number; id?: number; reason: "done" | "stopped" | "cancelled" | "maxMs" | "error"; text?: string; audio?: RecordedAudio; error?: { code: string; message: string } };
-/** What a recording hears: the microphone, other apps' sound, or both mixed.
+/** What a recording hears: the microphone, other apps' sound, or both (kept as one mix, recognized apart).
  * @since API 2.0
  */
 export type RecordSource = "mic" | "system" | "both";
@@ -253,8 +253,10 @@ export type ViewHeader = {
   crumbs?: { id?: string; label: string }[];
   /** A short line in the middle (what it is doing). */
   status?: string;
-  /** Buttons on the right, drawn as atomd's: at most 8. */
-  actions?: { id: string; icon: IconName; label?: string; tooltip?: string; active?: boolean; disabled?: boolean }[];
+  /** Buttons on the right, drawn as atomd's: at most 8. `tone: "danger"` draws one red (stop, delete). */
+  actions?: { id: string; icon: IconName; label?: string; tooltip?: string; active?: boolean; disabled?: boolean; tone?: "danger" }[];
+  /** Something is going on (recording, streaming): a red dot first. */
+  live?: boolean;
 };
 export type WorkspaceLeaf = { view: string; title: string | null; role: "document" | "companion"; pinned: boolean; fixed: boolean; shown: boolean; path?: string };
 export type WorkspaceState = {
@@ -388,7 +390,7 @@ export type CommandInfo = { id: string; title: string; plugin: string | null; av
  * @since API 2.0
  */
 export type PluginInfo = { id: string; installed: boolean; on: boolean; name?: string; version?: string; methods?: string[]; events?: string[] };
-/** A condition of `vault.queryFiles` and `vault.queryTasks`. A `tag` counts the
+/** A condition of `vault.queryFiles`, `vault.queryTasks` and `vault.queryMarks`. A `tag` counts the
  * tags under it (`a` counts `a/b`); a `folder` its subfolders.
  * @since API 2.0
  */
@@ -413,6 +415,11 @@ export type FileField = "path" | "name" | "basename" | "ext" | "folder" | "size"
 export type TaskField = "path" | "name" | "basename" | "folder" | "line" | "text" | "status" | "completed"
   | "checked" | "depth" | "parent" | "due" | "scheduled" | "start" | "done" | "created" | "cancelled"
   | "priority" | "recurrence" | "tag" | "file.tag" | `fields.${string}` | `file.frontmatter.${string}`;
+/** A mark's fields, and its note's (`file.*`; `tag` is the note's).
+ * @since API 2.5
+ */
+export type MarkField = "path" | "name" | "basename" | "folder" | "line" | "kind" | "place" | "text" | "comment"
+  | "color" | "pdf" | "page" | "id" | "tag" | "file.tag" | "file.mtime" | "file.created" | `file.frontmatter.${string}`;
 export type Sort<F extends string> = F | { field: F; desc?: boolean };
 /** How many of a file's tasks match `where` (all, without it), as the
  * row's `counts[as]`: `{ count: "tasks", as: "done", where: { field: "completed", value: true } }`.
@@ -439,6 +446,20 @@ export type TasksQuery = {
   where?: Condition<TaskField>;
   select?: (TaskField | "tags" | "file.tags" | "fields" | "file.frontmatter")[];
   sort?: Sort<TaskField> | Sort<TaskField>[];
+  limit?: number;
+  cursor?: string | null;
+  total?: boolean;
+};
+/** `atomd.vault.queryMarks`: the highlights and underlines in the vault: a
+ * note's `==words==` (and `{==words==}{>>comment<<}`) and `<u>words</u>`, and each PDF's marks
+ * (its `<file>.pdf.annotations.md`). Newest notes first:
+ * `{ sort: { field: "file.mtime", desc: true } }`.
+ * @since API 2.5
+ */
+export type MarksQuery = {
+  where?: Condition<MarkField>;
+  select?: (MarkField | "link" | "file.tags" | "file.frontmatter")[];
+  sort?: Sort<MarkField> | Sort<MarkField>[];
   limit?: number;
   cursor?: string | null;
   total?: boolean;
@@ -542,6 +563,37 @@ export type TaskRow = {
   fields?: Record<string, string>;
   /** Its file's tags and front matter, when selected. */
   file?: { tags?: string[]; frontmatter?: Record<string, unknown> };
+};
+/** A mark of `vault.queryMarks`. Only `path` is in every row; without
+ * `select`, all its own fields are.
+ * @since API 2.5
+ */
+export type MarkRow = {
+  /** The note it is in (a PDF's: its annotations note). */
+  path: string;
+  name?: string;
+  basename?: string;
+  folder?: string;
+  /** Its line in the note, from 0. */
+  line?: number;
+  kind?: "highlight" | "underline";
+  /** `words`; a PDF's may be a `region` or a line drawn (`ink`). */
+  place?: "words" | "region" | "ink";
+  /** The words: a PDF's as on the page, a note's as written (Markdown);
+   * `""` for a region. At most 2000 bytes. */
+  text?: string;
+  comment?: string | null;
+  /** A board color `"1"`…`"6"` or `#rrggbb`; `null`: the default. */
+  color?: string | null;
+  /** The PDF it marks, and the page (from 1); `null` for a note's. */
+  pdf?: string | null;
+  page?: number | null;
+  /** The block id it is linked by, when it has one. */
+  id?: string | null;
+  /** Where a link to it leads: `book.pdf#page=3&ann=<id>`, `Notes/Plan#^<id>`. */
+  link?: string | null;
+  /** Its note's tags, front matter and times (ms), when selected. */
+  file?: { tags?: string[]; frontmatter?: Record<string, unknown>; mtime?: number; created?: number };
 };
 export type SetTask = {
   path: string; line: number; status?: string; text?: string; expect?: string; doneDate?: boolean;
@@ -787,7 +839,7 @@ export interface HostCalls {
   /** Shows notices.
    * @since API 2.0
    */
-  "atomd.toast.show": { data: { message: string }; result: null };
+  "atomd.toast.show": { data: { message: string; path?: string; action?: string; failed?: boolean }; result: boolean | null };
   /** Reads any file.
    * @since API 2.0
    */
@@ -808,6 +860,10 @@ export interface HostCalls {
    * @since API 2.0
    */
   "atomd.vault.edit": { data: { path: string; edits: Edit[]; ifHash?: string }; result: { path: string; size: number; hash: string } };
+  /** Edits any file.
+   * @since API 2.7
+   */
+  "atomd.vault.append": { data: { path: string; text: string; ifHash?: string }; result: { path: string; size: number; hash: string } };
   /** Renames files and folders.
    * @since API 2.0
    */
@@ -924,6 +980,10 @@ export interface HostCalls {
    * @since API 2.0
    */
   "atomd.vault.queryTasks": { data: TasksQuery; result: Page<TaskRow> };
+  /** Reads any file.
+   * @since API 2.5
+   */
+  "atomd.vault.queryMarks": { data: MarksQuery; result: Page<MarkRow> };
   /** Lists all files.
    * @since API 2.0
    */
@@ -1059,7 +1119,7 @@ export interface HostCalls {
   /** Opens its tabs in windows of their own, kept on top when you allow it.
    * @since API 2.0
    */
-  "atomd.view.popOut": { data: { leaf: string; onTop?: boolean }; result: null };
+  "atomd.view.popOut": { data: { leaf: string; onTop?: boolean; size?: { width: number; height: number } }; result: null };
   /** Moves its tabs between the main area and the docks.
    * @since API 2.0
    */
@@ -1151,7 +1211,7 @@ export interface HostCalls {
   /** Downloads files into its own folder.
    * @since API 2.0
    */
-  "atomd.data.download": { data: { url: string; to: string; sha256?: string; headers?: Record<string, string> }; result: { path: string; size: number; sha256: string } };
+  "atomd.data.download": { data: ({ url: string } | { parts: { url: string; range?: [number, number]; key?: { url: string; iv: string } }[] }) & { to: string; sha256?: string; headers?: Record<string, string>; progress?: boolean }; result: { path: string; size: number; sha256: string } };
   /** Unpacks archives in its own folder.
    * @since API 2.0
    */
@@ -1191,7 +1251,7 @@ export interface HostCalls {
   /** Turns audio into text with your AI providers.
    * @since API 2.0
    */
-  "atomd.voice.transcribe": { data: { from?: string; path?: string; model?: string; lang?: string; timestamps?: boolean; prompt?: string }; result: Transcript };
+  "atomd.voice.transcribe": { data: { from?: string; path?: string; model?: string; lang?: string; timestamps?: boolean; speakers?: boolean; prompt?: string }; result: Transcript };
   /** Reads text aloud with your AI providers.
    * @since API 2.0
    */
@@ -1372,6 +1432,18 @@ export interface HostCalls {
    * @since API 2.2
    */
   "atomd.editor.scrollTo": { data: { path: string; pos: number; align?: "start" | "center" }; result: null };
+  /** Downloads files into its own folder.
+   * @since API 2.6
+   */
+  "atomd.data.cancelDownload": { data: { to: string }; result: null };
+  /** Writes audio and video files in its own folder.
+   * @since API 2.6
+   */
+  "atomd.media.write": { data: { to: string; tracks: { from: string; kind: "video" | "audio" }[]; cover?: string }; result: { path: string; size: number } };
+  /** Opens web pages out of sight to read them, signed in where you are in atomd.
+   * @since API 2.6
+   */
+  "atomd.web.render": { data: { url: string; ready?: string; show?: string; userAgent?: string; timeout?: number }; result: { html: string; url: string; ready: boolean } };
 }
 
 /** Posts (`host.post(name, data)`), without a result. */
@@ -1387,7 +1459,7 @@ export interface HostPosts {
   /** Shows a status bar item.
    * @since API 2.0
    */
-  "atomd.statusBar.set": { data: { id?: string; text?: string | null; tooltip?: string; icon?: string } };
+  "atomd.statusBar.set": { data: { id?: string; text?: string | null; tooltip?: string; icon?: string; path?: string } };
   /** Draws code blocks and file embeds in notes.
    * @since API 2.0
    */

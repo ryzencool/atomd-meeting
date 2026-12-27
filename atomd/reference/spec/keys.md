@@ -21,7 +21,11 @@ keymap holds atomd's keys, the running plugins' and the user's
   an outliner's Tab and Shift-Tab, a table's Enter. It may be a key
   without a modifier, the editor's own (Tab, Enter, Backspace, arrows),
   but never one that types a character (a character or Space needs `mod`
-  or `ctrl`; Option with a letter types one on a Mac).
+  or `ctrl`; Option with a letter types one on a Mac). `system`
+  (API 2.7, desktop), whichever app has the keyboard: a mark in a
+  meeting, a capture from anywhere. It takes the key from every app, so
+  it needs `mod`, `ctrl` or `alt`; the user can move or remove it in
+  Settings like any other.
 - A key binds while the plugin runs; one that is on but doesn't run
   (waiting for permissions, failed) has none. Where two rules of one key
   meet, the user's win, then atomd's, then an earlier plugin's (by id).

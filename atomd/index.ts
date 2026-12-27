@@ -1,11 +1,11 @@
-// Typed helpers for atomd's plugin API 2 (https://app.dinoai.fun/docs/atomd/dev/reference/host-api/).
+// Typed helpers for atomd's plugin API 2 (https://atomd.dinoai.fun/docs/dev/reference/host-api/).
 // atomd generates the atomd/ folder; `atomd plugin sync` rewrites it.
 import { platform } from "nsh";
 import { host } from "./host";
 import { locale, view as drawView, settings as drawSettings, modal as showModal, type Reload } from "./ui";
 export * from "./ui";
 export * from "./elements";
-import type { Edit, FileBody, VaultOp, FilesQuery, FileRow, FileBlock, HostCalls, HostParams, HostPosts, IconName, Page, TaskRow, VaultChange, UiAction, UiElement, UiProps, UiSpec, ViewContent, PickItem, SetTask, TaskChanged, Notify, ScheduleSet, ScheduleDue, TasksQuery, RowsQuery, MarginCard, ViewHeader, FileHeader, CanvasOp, Transcript, TranscriptSegment, VoiceEnded, RecordSource, Recorded, RecordedAudio, RecordStatus, AiModel, ChatMessage, ChatReply, AudioApp, AgentHooks, AgentEvents, AgentToolResult, AgentToolInfo, AgentStreamPiece, AgentEntry, AgentModelInfo, MentionItem, MentionContent } from "./api";
+import type { Edit, FileBody, VaultOp, FilesQuery, FileRow, FileBlock, HostCalls, HostParams, HostPosts, IconName, Page, TaskRow, VaultChange, UiAction, UiElement, UiProps, UiSpec, ViewContent, PickItem, SetTask, TaskChanged, Notify, ScheduleSet, ScheduleDue, TasksQuery, RowsQuery, MarginCard, ViewHeader, FileHeader, CanvasOp, Transcript, TranscriptSegment, VoiceEnded, RecordSource, Recorded, RecordedAudio, RecordStatus, AiModel, ChatMessage, ChatReply, AudioApp, AgentHooks, AgentEvents, AgentToolResult, AgentToolInfo, AgentStreamPiece, AgentEntry, AgentModelInfo, MentionItem, MentionContent, StorageScope } from "./api";
 export type { CommandInfo, Edit, FileHeader, LookValue, HostParams, IconName, UiAction, UiElement, UiExpr, UiProps, UiSpec, ViewContent, Metadata, FileBlocks, FileBlock, OpenDocument, FileContent, FileBody, VaultOp, VaultOpResult, FileStat, LinksPage, Condition, FileField, TaskField, Sort, FileCount, FilesQuery, TasksQuery, Page, FileRow, TaskRow, TableRow, TableField, TableRows, RowsQuery, VaultChange, PickItem, SetTask, TaskChanged, Notify, ScheduleSet, Schedule, ScheduleDue, PreviewBlock, SelectedFiles, Transcript, TranscriptSegment, VoiceEnded, VoiceModel, RecordSource, Recorded, RecordedAudio, RecordStatus, AiModel, ChatMessage, ChatReply, AudioApp, AgentHooks, AgentEvents, AgentMessage, AgentToolResult, AgentToolInfo, AgentStreamPiece, AgentEntry, AgentModelInfo, MentionItem, MentionContent } from "./api";
 
 /** Calls an API and reads its result. */
@@ -33,13 +33,14 @@ export type SettingSpec = {
 
 /** Where a command ran: the open note (quick open, a hotkey) or the menu's note, and the selected text from the editor's menu.
  * From a key in the note editor: the `key` pressed and where the cursor was, `editor`.
- * From a "new" menu: the `folder` to make it in. From a block's menu: the `block`. */
+ * From a "new" menu: the `folder` to make it in. From a block's menu: the `block`. From a web link's: the `link`, in note `path`. */
 export type CommandContext = {
   path: string | null;
   selection?: string;
-  menu?: "editor" | "file" | "files" | "tab" | "canvas" | "new" | "block" | "header";
+  menu?: "editor" | "file" | "files" | "tab" | "canvas" | "new" | "block" | "header" | "pdf" | "link";
   folder?: string;
   block?: { type: string; from: number; to: number; text: string };
+  link?: { url: string };
   paths?: string[];
   fileCount?: number;
   leaf?: string;
@@ -125,8 +126,12 @@ export function t(key: string, vars?: Record<string, string | number>): string {
 /** The document open in the editor (unsaved typing included), or null. Needs `atomd.editor.read`. */
 const readEditor = () => call("atomd.editor.read", undefined);
 
-/** Shows a toast. Needs `atomd.toast.show`. */
-const notify = (message: string) => post("atomd.toast.show", { message });
+/** Shows a toast. `path`: the note or file it is about, which it opens; `failed`: it says what didn't work. Needs `atomd.toast.show`. */
+const notify = (message: string, opts: { path?: string; failed?: boolean } = {}) => post("atomd.toast.show", { message, ...opts });
+
+/** A toast with a button, `action` its title ("Try again"): resolves once it went, true if it was pressed. Needs `atomd.toast.show`. */
+const offer = async (message: string, action: string, opts: { path?: string; failed?: boolean } = {}) =>
+  (await call("atomd.toast.show", { message, action, ...opts }, { timeout: 0 })) === true;
 
 /** Any file by its vault-relative path, as text (`base64`: as `data`); an
  * open document as the user sees it. Needs `atomd.vault.read`. */
@@ -152,6 +157,10 @@ const batchFiles = (ops: VaultOp[]) => call("atomd.vault.batch", { ops });
  * file, as one undo step when it's open. Needs `atomd.vault.edit`. */
 const editFile = (path: string, edits: Edit[], ifHash?: string) =>
   call("atomd.vault.edit", ifHash ? { path, edits, ifHash } : { path, edits });
+
+/** Adds `text` at the end of a text file without reading it back: lines
+ * as they come, a log. Needs `atomd.vault.append` (API 2.7). */
+const appendFile = (path: string, text: string) => call("atomd.vault.append", { path, text });
 
 /** Rewrites a text file with `fn`, retrying a concurrent change up to three times. */
 async function process(path: string, fn: (text: string) => string): Promise<{ hash: string }> {
@@ -509,8 +518,9 @@ export class MenuItem {
   }
 }
 
-/** Sets one of your status bar items (up to 4, by `id`; without one, your first), or removes it with null. Needs `atomd.statusBar.set`. */
-const setStatus = (text: string | null, opts: { id?: string; tooltip?: string; icon?: IconName } = {}) =>
+/** Sets one of your status bar items (up to 4, by `id`; without one, your first), or removes it with null. `path`: the
+ * file you are at work on, which phones show it with. Needs `atomd.statusBar.set`. */
+const setStatus = (text: string | null, opts: { id?: string; tooltip?: string; icon?: IconName; path?: string } = {}) =>
   post("atomd.statusBar.set", text === null ? { id: opts.id, text: null } : { text, ...opts });
 
 /** Hears the user press one of your status bar items (`id` its own; none for the item set without one). */
@@ -793,8 +803,8 @@ const voiceErrorCode = (e: unknown): string | null =>
 const voiceModels = () => call("atomd.voice.listModels", undefined);
 
 /** An audio file to text: `from` a file of your folder, or `path` one of the vault (with
- * `atomd.vault.read`). Waits for the provider (no timeout). Needs `atomd.voice.transcribe`. */
-const transcribe = (audio: { from: string } | { path: string }, opts: { model?: string; lang?: string; timestamps?: boolean; prompt?: string } = {}) =>
+ * `atomd.vault.read`). With `speakers`, whose voice each segment is (API 2.8). Waits for the provider (no timeout). Needs `atomd.voice.transcribe`. */
+const transcribe = (audio: { from: string } | { path: string }, opts: { model?: string; lang?: string; timestamps?: boolean; speakers?: boolean; prompt?: string } = {}) =>
   call("atomd.voice.transcribe", { ...audio, ...opts }, { timeout: 0 });
 
 /** Speech under way: `done` resolves when it ends (`reason` says how). */
@@ -885,9 +895,10 @@ export type Recording = {
   session: number;
   model: string;
   source: RecordSource;
-  /** What is being said now, whole (not final). */
-  onPartial(fn: (text: string) => void): Recording;
-  /** A part that won't change any more; `endMs` is where it ends in the recording. */
+  /** What is being said now, whole (not final); for `both`, each side's apart, `from` saying which. */
+  onPartial(fn: (text: string, from?: "mic" | "system") => void): Recording;
+  /** A part that won't change any more; `endMs` is where it ends in the recording; `from` for `both`
+   * (`mic`: the user, `system`: the others), a `mic` one about 2 s late and left out when it echoes the others. */
   onFinal(fn: (segment: TranscriptSegment) => void): Recording;
   /** State, time and loudness, at most 4 times a second. */
   onStatus(fn: (status: RecordStatus) => void): Recording;
@@ -908,14 +919,14 @@ const recordSources = () => call("atomd.recording.listSources", undefined) as Pr
  * user first, once. One recording in the app (`ERR_MIC_BUSY`). `model: "none"` only records.
  * Needs `atomd.voice.record.*`. */
 async function record(opts: { source?: RecordSource; model?: string; lang?: string; maxMs?: number } = {}): Promise<Recording> {
-  const partial: ((t: string) => void)[] = [], final: ((s: TranscriptSegment) => void)[] = [];
+  const partial: ((t: string, from?: "mic" | "system") => void)[] = [], final: ((s: TranscriptSegment) => void)[] = [];
   const status: ((s: RecordStatus) => void)[] = [], ended: ((e: VoiceEnded) => void)[] = [];
   let session = -1;
   const early: [string, any][] = [];
   const route = (name: string, e: any) => {
     if (session < 0) { early.push([name, e]); return; }
     if (e.session !== session) return;
-    if (name === "partial") partial.forEach((f) => f(e.text));
+    if (name === "partial") partial.forEach((f) => f(e.text, e.from));
     else if (name === "final") final.forEach((f) => f(e.segment));
     else if (name === "status") status.forEach((f) => f(e));
     else { offs.forEach((off) => off()); ended.forEach((f) => f(e)); }
@@ -969,7 +980,7 @@ const chat = (messages: ChatMessage[], opts: ChatOptions = {}) =>
 /** A reply on its way: `onText` gets each piece; `done` the whole of it; `cancel()` stops it. */
 export type ChatStream = { id: number; done: Promise<ChatReply>; cancel(): Promise<void> };
 
-/** Like `chat`, the reply passed on as it is written. */
+/** Like `chat`, the reply passed on as it is written: resolves as it starts, await its `done` for the whole reply. */
 async function chatStream(messages: ChatMessage[], onText: (piece: string) => void, opts: ChatOptions = {}): Promise<ChatStream> {
   let id = -1;
   const early: [string, any][] = [];
@@ -1161,17 +1172,199 @@ const agentModels = (chat?: string) =>
  * `chat`'s own when given (API 2.1), else the one new chats start with. Needs `atomd.agent.setModel`. */
 const setAgentModel = (model: string | null, chat?: string) => call("atomd.agent.setModel", { model, chat });
 
+// --- Its own data -----------------------------------------------------------
+
+type StorageOp = HostCalls["atomd.storage.batch"]["data"]["ops"][number];
+/** As many keys as one `storage.list` or `storage.batch` takes. */
+const STORAGE_PAGE = 1000;
+
+/** The value kept at `key`; null when none is. `scope: "vault"` reads what syncs with the vault. */
+const getStored = <T = unknown>(key: string, scope?: StorageScope) =>
+  call("atomd.storage.get", { key, scope }) as Promise<T | null>;
+
+/** Keeps `value` (JSON, 1 MB at most) at `key`. */
+const setStored = (key: string, value: unknown, scope?: StorageScope) => call("atomd.storage.set", { key, value, scope });
+
+/** Forgets `key`. */
+const deleteStored = (key: string, scope?: StorageScope) => call("atomd.storage.delete", { key, scope });
+
+/** Every key under `prefix`, in key order, with its value unless `values: false`, page after page. */
+async function* eachStored<T = unknown>(
+  prefix = "", options: { values?: boolean; scope?: StorageScope } = {},
+): AsyncGenerator<{ key: string; value: T }> {
+  const values = options.values ?? true;
+  let after: string | undefined;
+  do {
+    const page = await call("atomd.storage.list", { prefix, after, limit: STORAGE_PAGE, values, scope: options.scope });
+    for (const entry of page.entries) yield entry as { key: string; value: T };
+    after = page.next ?? undefined;
+  } while (after);
+}
+
+/** Sets and deletes many keys, as many calls as it takes; each call is all or nothing. */
+async function storeMany(ops: StorageOp[], scope?: StorageScope) {
+  for (let i = 0; i < ops.length; i += STORAGE_PAGE) {
+    await call("atomd.storage.batch", { ops: ops.slice(i, i + STORAGE_PAGE), scope });
+  }
+}
+
+/** How much it keeps, and how much it may. */
+const storageUsage = (scope?: StorageScope) => call("atomd.storage.usage", { scope });
+
+/** Hears of the keys of its `vault` data a sync changed. */
+const onStorageChanged = (fn: (change: { scope: "vault"; keys: string[] }) => void) =>
+  host.on<{ scope: "vault"; keys: string[] }>("atomd.storage.changed", fn);
+
+// --- Files of its own folder: they may take minutes, so nothing times out ----
+
+/** How a download goes: the headers it sends, the file it expects, who hears of its progress and what stops it. */
+export type DownloadOptions = {
+  sha256?: string; headers?: Record<string, string>;
+  /** Bytes so far, and in all once it can be told (of parts, about as many). */
+  onProgress?: (received: number, total: number | null) => void;
+  /** Aborted: the download rejects with `ERR_CANCELLED` and leaves no file. Needs `atomd.data.cancelDownload`. */
+  signal?: AbortSignal;
+};
+
+/** A piece of a file sent in many: its bytes `range` of `url` (from, up to), or all of it; with `key`, encrypted (AES-128-CBC)
+ * by the 16 bytes at the key's `url`, starting from `iv` (32 hex digits). */
+export type DownloadPart = { url: string; range?: [number, number]; key?: { url: string; iv: string } };
+
+/** Downloads `from` into its folder at `to`: one address, or the parts of one file, joined in their order.
+ * Needs `atomd.data.download` and every address's host in `network`. */
+async function download(from: string | DownloadPart[], to: string, options: DownloadOptions = {}) {
+  const { onProgress, signal, ...asked } = options;
+  if (signal?.aborted) throw new Error("ERR_CANCELLED: The download was cancelled.");
+  const off = onProgress && host.on<{ to: string; received: number; total: number | null }>("atomd.data.progress",
+    (e) => { if (e.to === to) onProgress(e.received, e.total); });
+  const stop = () => { void call("atomd.data.cancelDownload", { to }); };
+  signal?.addEventListener("abort", stop);
+  try {
+    const what = typeof from === "string" ? { url: from } : { parts: from };
+    return await call("atomd.data.download", { ...what, to, ...asked, progress: !!onProgress }, { timeout: 0 });
+  } finally {
+    off?.();
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/** Writes the MP4 `to` of tracks taken from MP4 and TS files of its folder, nothing encoded anew;
+ * `cover`: a JPEG or PNG there, shown before it plays. Needs `atomd.media.write`. */
+const writeMedia = (to: string, tracks: { from: string; kind: "video" | "audio" }[], opts: { cover?: string } = {}) =>
+  call("atomd.media.write", { to, tracks, ...opts }, { timeout: 0 });
+
+/** Opens the web page `url` where no one sees it and gives its HTML once its own scripts drew it: as soon as
+ * `ready` (a JavaScript expression) is true there, else once its text settles, at the latest after `timeout`
+ * milliseconds (15,000), `ready` then false. While `show` (another expression) is true the user sees the page and
+ * does what it asks; time stands still. It has the cookies of atomd's web views. `userAgent`: `desktop`, `mobile` or a
+ * whole one. Needs `atomd.web.render` and the page's host in `network`. */
+const renderPage = (url: string, options: { ready?: string; show?: string; userAgent?: string; timeout?: number } = {}) =>
+  call("atomd.web.render", { url, ...options }, { timeout: 0 });
+
+/** Unpacks the zip `from` of its folder into `to`. Needs `atomd.data.unzip`. */
+const unzip = (from: string, to: string, include?: string[]) =>
+  call("atomd.data.unzip", { from, to, include }, { timeout: 0 });
+
+/** Copies the files the user picks into `to` of its folder; null when cancelled. Needs `atomd.data.pick`. */
+const pickFiles = (to: string, options: Omit<HostCalls["atomd.data.pick"]["data"], "to"> = {}) =>
+  call("atomd.data.pick", { to, ...options }, { timeout: 0 });
+
+/** Adds an attachment to note `to` (`data` base64, or `from` a file of its folder) and answers its link.
+ * Needs `atomd.vault.attach`. */
+const attach = (to: string, name: string, body: { data: string } | { from: string }, mime?: string) =>
+  call("atomd.vault.attach", { to, name, ...body, mime }, { timeout: 0 });
+
+/** Sets and removes properties in a Markdown file's front matter, the rest kept as written.
+ * Needs `atomd.vault.setFrontmatter`. */
+const setFrontmatter = (path: string, change: { set?: Record<string, unknown>; remove?: string[] }) =>
+  call("atomd.vault.setFrontmatter", { path, ...change });
+
+/** Whether atomd's index of the vault is complete, waiting up to `timeoutMs` for it: until then a query
+ * answers `ready: false` with what is indexed so far. Needs `atomd.vault.queryFiles`. */
+async function whenIndexed(timeoutMs = 60_000): Promise<boolean> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    if ((await call("atomd.vault.indexStatus", undefined)).ready) return true;
+    if (Date.now() >= until) return false;
+    await new Promise((done) => setTimeout(done, 500));
+  }
+}
+
+// --- Long work in turns -----------------------------------------------------
+
+/** How long a turn of `inTurns` runs before it lets the engine breathe. */
+const TURN_MS = 100;
+
+/** Runs `fn` on each item, letting the engine take other work every 100 ms: atomd stops a plugin
+ * whose code runs 500 ms without a break. */
+export async function inTurns<T>(items: Iterable<T> | AsyncIterable<T>, fn: (item: T) => unknown): Promise<void> {
+  let turn = Date.now();
+  for await (const item of items) {
+    await fn(item);
+    if (Date.now() - turn >= TURN_MS) {
+      await new Promise((done) => setTimeout(done, 0));
+      turn = Date.now();
+    }
+  }
+}
+
+// --- Front matter -------------------------------------------------------------
+
+const YAML_WORDS = /^(true|false|yes|no|on|off|null|~|y|n)$/i;
+const yamlKey = (key: string) => (/^[\p{L}\p{N}_-]+$/u.test(key) ? key : JSON.stringify(key));
+const yamlScalar = (value: unknown): string => {
+  if (value === null || value === undefined) return "null";
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value !== "string") return JSON.stringify(value);
+  const plain = /^[\p{L}\p{N}_./][\p{L}\p{N} _./()-]*$/u.test(value)
+    && !value.endsWith(" ") && !YAML_WORDS.test(value) && !/^[-+.\d]/.test(value);
+  return plain ? value : JSON.stringify(value);
+};
+
+/** A Markdown file's text: `properties` as YAML front matter, then `body`. Values are strings,
+ * numbers, booleans, null, dates, lists of these, or objects (written as JSON, which YAML reads). */
+export function markdown(properties: Record<string, unknown>, body = ""): string {
+  const lines = ["---"];
+  for (const [key, value] of Object.entries(properties)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      lines.push(value.length ? `${yamlKey(key)}:` : `${yamlKey(key)}: []`);
+      for (const item of value) lines.push(`  - ${yamlScalar(item)}`);
+    } else {
+      lines.push(`${yamlKey(key)}: ${yamlScalar(value)}`);
+    }
+  }
+  lines.push("---", "");
+  return lines.join("\n") + body;
+}
+
 // --- The API by area, as atomd's host names it (`atomd.<area>.<name>`) ------
 
 /** Files of the vault: read, write, query, and hear them change. */
 export const vault = {
-  read: readFile, create: createFile, write: writeFile, batch: batchFiles, edit: editFile, process, rename: renameFile, delete: deleteFile,
+  read: readFile, create: createFile, write: writeFile, batch: batchFiles, edit: editFile, append: appendFile, process, rename: renameFile, delete: deleteFile,
   readMetadata: getMetadata, readBlocks: getBlocks, eachBlock,
   queryFiles, queryMarkdown, eachFile, queryTasks, eachTask, queryLinks: getLinks,
-  setTask, setSection, relink,
+  setTask, setSection, relink, attach, setFrontmatter, whenIndexed,
   queryRows: rowsOf, addRow, updateRow, deleteRow, moveRow,
   onChanged: onVaultChanged, onTaskChanged, onAttached: onAttachment,
 };
+
+/** Data of its own, kept by key: on this device, or (`scope: "vault"`) synced with the vault. */
+export const storage = {
+  get: getStored, set: setStored, delete: deleteStored, list: eachStored, batch: storeMany,
+  usage: storageUsage, onChanged: onStorageChanged,
+};
+
+/** Files of its own folder, from the network, an archive or the user. */
+export const data = { download, unzip, pick: pickFiles };
+
+/** Audio and video files of its folder. */
+export const media = { write: writeMedia };
+
+/** Pages of the web, drawn as a browser draws them. */
+export const web = { render: renderPage };
 
 /** The document open in the editor. */
 export const editor = {
@@ -1200,7 +1393,7 @@ export const settings = { get: getSettings, set: setSetting, onChanged: onSettin
 export const dialog = { prompt, confirm, pick, show: showModal };
 
 /** A short notice at the bottom of the window. */
-export const toast = { show: notify };
+export const toast = { show: notify, offer };
 
 /** Its item in the status bar. */
 export const statusBar = { set: setStatus, onPressed: onStatusPressed };

@@ -42,6 +42,16 @@ export class Calls {
     return null;
   }
 
+  /** Whether app `id` is still on a call. */
+  ongoing(id: string): boolean {
+    return this.both.has(id);
+  }
+
+  /** Every call on now, as if said no to. */
+  declineAll() {
+    for (const id of this.both.keys()) this.declined.add(id);
+  }
+
   decline(id: string) {
     this.declined.add(id);
   }

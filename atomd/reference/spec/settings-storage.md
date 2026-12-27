@@ -16,7 +16,7 @@ those options "Same on all your devices that sync this vault".
 
 A `synced` setting that has no value in the vault yet reads what this device
 kept before (a setting that used to be `device`), then the default. A device
-whose Settings → Sync → **Sync settings** is off keeps all of them itself, as
+whose Settings → Sync → **Sync appearance and preferences** is off keeps all of them itself, as
 `device`.
 
 Both kinds stay when the plugin is uninstalled. A host below API 1.3

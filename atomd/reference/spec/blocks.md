@@ -102,8 +102,8 @@ for `atomd.block.render`:
   shown, or the view rebound stops its engine; shown again, it starts
   again from the state the view kept. Each open instance is one engine
   (about 8 MB), so a table view is what a panel suits, not a list of them.
-- Where panels can't be drawn (Android, Linux and the web for now), the
-  view says so, as a panel view does.
+- Where panels can't be drawn (the web for now), the view says so, as a
+  panel view does.
 
 In the SDK, `blockInstance()` gives a panel its instance in the shape
 `tableView` gives one (`inputs`, `state`, `save`, `selected()`, `changed`):

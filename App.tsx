@@ -1,38 +1,78 @@
 // Meeting assistant: when an app is on a call (it takes the microphone and
-// plays sound, whatever the app) it asks whether to record;
-// recording (the microphone and the meeting's sound), it writes what is
-// said into a note as it comes, and a card kept on top shows the model's
-// summary, the points being discussed and what the user could say. At the
-// end the note gets the summary, the decisions and the audio.
+// plays sound, whatever the app) it offers to record, in a notification
+// and on the card, never in the way of the call. Recording (the
+// microphone and the meeting's sound, each recognized on its own: the
+// user is the one, the others told apart by their voices), it writes what is said
+// into a note as it comes, and a card kept on top shows what the user
+// could say now, the points being discussed, and answers the user's own
+// questions. The user marks moments and writes notes as it goes. At the
+// end the note gets the summary, the decisions, who does what, the parts
+// of the meeting and the audio.
 import {
-  call, t, type Recording, ai, dialog, vault, settings, toast, commands, panel, workspace,
-  recording, audio,
+  call, t, type Recording, ai, vault, settings, toast, commands, panel, workspace,
+  recording, audio, notifications, voice,
 } from "./atomd";
 import "./atomd/assets";
-import { messages, needsSetup, parse } from "./src/assist";
+import en from "./i18n/en.json";
+import zhCN from "./i18n/zh-CN.json";
+import zhTW from "./i18n/zh-TW.json";
+import { errorCode, errorText, needsSetup, question, type Told, TOKENS, transcript } from "./src/assist";
 import { Calls, listed } from "./src/calls";
-import { type Ask, clock, type Head, head as blankHead, type Line, type Part, PARTS_MAX, type PartTake, type Show } from "./src/protocol";
+import { lineMd, linesOf, meetingMd, place, type Titles, withRows } from "./src/note";
+import {
+  type Answer, ANSWERS_MAX, type Ask, blankHeard, calledBy, clock, type Head, head as blankHead, type Heard, type Line,
+  nobody, type Past, type People, type Show, whoOf,
+} from "./src/protocol";
+import { type Model, Reader, type Result, type Shown } from "./src/reader";
+import { renamed, settle, spoken, Voices } from "./src/speakers";
+import { type Pace, TICK_MS } from "./src/strategy";
 
-type Settings = { ask: boolean; ignore: string; source: "both" | "system" | "mic"; model: string; every: number; folder: string };
-const DEFAULTS: Settings = { ask: true, ignore: "", source: "both", model: "", every: 60, folder: "Meetings" };
-
+type Settings = {
+  ask: boolean; ignore: string; source: "both" | "system" | "mic"; speakers: boolean; lang: string; model: string; pace: Pace;
+  me: string; terms: string; folder: string;
+};
+const DEFAULTS: Settings = {
+  ask: true, ignore: "", source: "both", speakers: true, lang: "", model: "", pace: "normal", me: "", terms: "", folder: "Meetings",
+};
 let prefs = DEFAULTS;
 const load = async () => {
   prefs = { ...DEFAULTS, ...(await settings.get<Partial<Settings>>().catch(() => ({}))) };
 };
+const told = (): Told => ({ language: t("ai.language"), about: { me: prefs.me, terms: prefs.terms }, called });
+const folder = () => prefs.folder.replace(/^\/+|\/+$/g, "") || "Meetings";
 // A model chosen anew may work: try it at the next tick.
-settings.onChanged(() => void load().then(() => setHead({ setup: false })));
+settings.onChanged(() => void load().then(() => {
+  reader?.retry();
+  setHead({ setup: false });
+}));
+
+/** The user's model, as the reader asks it. */
+const model: Model = (_read, messages, maxTokens, onText) => {
+  let text = "", cancelled = false;
+  const stream = ai.chatStream(messages, (piece) => {
+    text += piece;
+    if (!cancelled) onText?.(text);
+  }, { model: prefs.model || undefined, temperature: 0.3, maxTokens });
+  return {
+    done: stream.then((s) => s.done).then((r) => r.text),
+    cancel: () => {
+      cancelled = true;
+      void stream.then((s) => s.cancel()).catch(() => {});
+    },
+  };
+};
 
 // ------------------------------------------------------------ the card
 
 let head: Head = blankHead();
-/** The parts the model has read, oldest first (the newest PARTS_MAX). */
-let parts: Part[] = [];
-/** What was said since the model last read. */
-let open: Line[] = [];
+/** The meeting as the model reads it: its parts, what is new, what to say. */
+let reader: Reader | null = null;
+let answers: Answer[] = [];
+let past: Past[] = [];
 let elapsedMs = 0;
-let partial = "";
-let nextPart = 0;
+let level = 0;
+let partial: Heard = blankHeard();
+let nextAnswer = 0;
 
 const post = (m: Show) => panel.post(m, { view: "card" });
 function setHead(change: Partial<Head>) {
@@ -41,35 +81,84 @@ function setHead(change: Partial<Head>) {
   head = next;
   post({ kind: "head", head });
 }
-const putPart = (part: Part) => post({ kind: "part", part });
-const putOpen = () => post({ kind: "open", open });
-const tick = () => post({ kind: "tick", elapsedMs, partial });
-const showAll = () => post({ kind: "all", head, parts, open, elapsedMs, partial });
+const putAnswer = (answer: Answer) => post({ kind: "answer", answer });
+const tick = () => post({ kind: "tick", elapsedMs, partial, level });
+const showAll = () =>
+  post({ kind: "all", head, parts: reader?.parts ?? [], open: reader?.open ?? [], say: reader?.say ?? { texts: [] }, answers, elapsedMs, partial, past, people });
+/** The reader, on the card. */
+const shown: Shown = {
+  part: (part) => post({ kind: "part", part }),
+  drop: (id) => post({ kind: "drop", id }),
+  open: (open) => post({ kind: "open", open }),
+  say: (say) => post({ kind: "say", say }),
+  outcome: (e) => setHead({ setup: e !== null && needsSetup(e), error: e === null || needsSetup(e) ? null : plain(e) }),
+};
+
+/** The card's size kept on top: a column beside the meeting. */
+const ON_TOP = { width: 380, height: 640 };
 
 /** The card, in a window of its own above the meeting when atomd may. */
-async function openCard(onTop: boolean) {
+async function openCard(onTop: boolean): Promise<string> {
   const { leaf } = (await call("atomd.view.open", { view: "card", focus: !onTop })) as { leaf: string };
-  if (!onTop) return;
-  // No window of its own here (a phone, the web) or the user said no: the tab will do.
-  await call("atomd.view.popOut", { leaf, onTop: true }).catch(() => {});
+  if (onTop) await popOut(leaf);
+  return leaf;
+}
+
+/** The card in a small window kept on top. No window of its own here (a
+ * phone) or the user said no: the tab will do. */
+async function popOut(leaf: string) {
+  await call("atomd.view.popOut", { leaf, onTop: true, size: ON_TOP }).catch(() => {});
+}
+
+/** The meetings written before, newest first, for the card when none is on. */
+async function lookBack() {
+  try {
+    const page = await vault.queryMarkdown({
+      where: { folder: folder() },
+      select: ["path", "basename", "created", "frontmatter"],
+      sort: { field: "created", desc: true },
+      limit: 8,
+    });
+    past = page.rows.map((r) => {
+      const fm = (r.frontmatter ?? {}) as { topic?: unknown; time?: unknown };
+      const named = (r.basename ?? r.path).replace(/^\d{4}-\d{2}-\d{2} \d{2}-\d{2} ?/, "");
+      // Its topic, else a name the user gave it, else its time.
+      const title = typeof fm.topic === "string" && fm.topic ? fm.topic
+        : named && named !== t("note.title") ? named
+        : typeof fm.time === "string" ? fm.time : r.basename ?? r.path;
+      return { path: r.path, title, when: r.created ?? 0 };
+    });
+    post({ kind: "past", past });
+  } catch {
+    // Not indexed yet: none shown.
+  }
 }
 
 // ------------------------------------------------------------ the meeting
 
 let rec: Recording | null = null;
+/** What the recording on records. */
+let recSource: Settings["source"] = "mic";
+/** The voices heard, and the names the user gave them. */
+let voices = new Voices();
+let people: People = nobody();
+/** Every line of the meeting, as it stands in the note. */
+let said: Line[] = [];
+/** The segments taken in, so the ones the end brings again aren't twice. */
+let heardKeys = new Set<string>();
 let stamp = "";
+let startedAt = 0;
 /** Lines heard but not yet in the note. */
-let unwritten: string[] = [];
+let unwritten: Line[] = [];
 let written = 0;
-/** The whole meeting so far, as the model last put it; and its take at the end. */
-let summary = "";
-let ending: PartTake | null = null;
-/** When the model last read, and whether it is reading now. */
-let looked = 0;
-let reading = false;
+/** The last lines on their way into the note. */
+let writing: Promise<unknown> = Promise.resolve();
 let flushing: ReturnType<typeof setTimeout> | null = null;
-let thinking: ReturnType<typeof setInterval> | null = null;
-let asking = false;
+let ticking: ReturnType<typeof setInterval> | null = null;
+/** When something was last heard (quiet microphones are told). */
+let heardAt = 0;
+/** Paused by the user: a call going quiet doesn't end it. */
+let pausedByUser = false;
 /** Started for a call it noticed: its end is noticed too. */
 let auto = false;
 
@@ -78,160 +167,268 @@ function now() {
   const d = new Date();
   return {
     date: `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`,
-    time: `${two(d.getHours())}-${two(d.getMinutes())}`,
+    time: `${two(d.getHours())}:${two(d.getMinutes())}`,
     file: `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`,
   };
 }
 
-function heardLine(text: string, endMs: number | undefined) {
-  const at = clock(endMs ?? elapsedMs);
-  unwritten.push(`- \`${at}\` ${text}`);
-  open = [...open, { at, text }];
+/** A line into the meeting: for the model, and soon in the note. */
+function add(line: Line) {
+  reader?.add(line);
+  said.push(line);
+  unwritten.push(line);
+  // Into the note soon, a few lines at a time.
+  flushing ??= setTimeout(() => {
+    flushing = null;
+    void flush();
+  }, 2_000);
+}
+
+type Segment = { text: string; startMs?: number; endMs?: number; from?: unknown; speaker?: string };
+
+function heardLine({ text: raw, startMs, endMs, from, speaker }: Segment) {
+  const text = raw.trim();
+  const key = `${String(from ?? "")}|${endMs ?? ""}|${speaker ?? ""}|${text}`;
+  if (heardKeys.has(key)) return;
+  heardKeys.add(key);
+  const ms = endMs ?? elapsedMs;
+  const side = whoOf(from, recSource);
+  add({ at: clock(ms), ms, from: startMs ?? ms, text, ...spoken(side, speaker && side !== "me" ? voices.key(speaker) : undefined, people) });
+}
+
+/** `base.md`, else `base 2.md`, `base 3.md`…: the first not taken. */
+async function freePath(base: string): Promise<string> {
+  for (let n = 1; ; n++) {
+    const path = n === 1 ? `${base}.md` : `${base} ${n}.md`;
+    const taken = await vault.read(path).then(() => true, () => false);
+    if (!taken || n > 50) return path;
+  }
+}
+
+/** An error as the card says it: the host's code in the user's words. */
+function plain(e: unknown): string {
+  const code = errorCode(e);
+  const known: Record<string, string> = {
+    ERR_MIC_DENIED: "error.micDenied",
+    ERR_MIC_BUSY: "error.micBusy",
+    ERR_UNSUPPORTED: "error.unsupported",
+    ERR_ANSWER: "error.answer",
+  };
+  return code && known[code] ? t(known[code]) : errorText(e);
+}
+
+/** The best this device records of what the user chose. */
+async function source(): Promise<Settings["source"]> {
+  const can: string[] = await recording.listSources().catch(() => ["mic"]);
+  if (can.includes(prefs.source)) return prefs.source;
+  return can.includes("both") ? "both" : "mic";
 }
 
 async function start(app?: string) {
   if (head.state !== "idle") return;
   if (!app) auto = false;
-  askedOver = false;
+  closeOffer();
   calls.begin(Date.now());
   await load();
   const at = now();
   stamp = at.file;
-  const folder = prefs.folder.replace(/^\/+|\/+$/g, "") || "Meetings";
-  const path = `${folder}/${at.date} ${at.time} ${t("note.title")}.md`;
+  startedAt = Date.now();
+  const path = await freePath(`${folder()}/${at.date} ${at.time.replace(":", "-")} ${t("note.title")}`);
   unwritten = [];
   written = 0;
-  summary = "";
-  ending = null;
-  parts = [];
-  open = [];
+  reader = new Reader({ now: Date.now, told, pace: () => prefs.pace, model, shown });
+  answers = [];
+  said = [];
+  voices = new Voices();
+  people = nobody();
   elapsedMs = 0;
-  partial = "";
-  looked = Date.now();
+  level = 0;
+  partial = blankHeard();
+  pausedByUser = false;
+  heardAt = Date.now();
   head = { ...blankHead(), state: "starting", app: app ?? null };
   showAll();
   try {
-    const from = app ? ` · ${app}` : "";
-    await vault.create(path, { text: `# ${t("note.title")} ${at.date} ${at.time.replace("-", ":")}${from}\n\n## ${t("note.summary")}\n\n## ${t("note.transcript")}\n\n` });
-    void openCard(true).catch(() => {});
-    rec = await recording.start({ source: prefs.source });
+    await vault.create(path, { text: meetingMd({ date: at.date, time: at.time, app: app ?? null, title: t("note.title"), transcript: t("note.transcript") }) });
+    const leaf = await openCard(false).catch(() => null);
+    recSource = await source();
+    people = nobody(recSource === "mic");
+    post({ kind: "people", people });
+    heardKeys = new Set();
+    rec = await recording.start({ source: recSource, lang: prefs.lang || undefined });
+    if (leaf) void popOut(leaf);
   } catch (e) {
     rec = null;
-    setHead({ state: "idle", error: String((e as Error).message ?? e) });
+    setHead({ state: "idle", error: plain(e) });
     return;
   }
   setHead({ state: "recording", note: path });
   rec.onFinal((s) => {
-    const text = s.text.trim();
-    if (!text) return;
-    heardLine(text, s.endMs);
-    // Into the note soon, a few lines at a time.
-    flushing ??= setTimeout(() => {
-      flushing = null;
-      void flush();
-    }, 2_000);
-    partial = "";
-    putOpen();
+    if (!s.text.trim()) return;
+    heardAt = Date.now();
+    heardLine(s);
+    partial = blankHeard();
     tick();
   });
-  rec.onPartial((p) => {
-    partial = p;
+  rec.onPartial((text: string, from?: unknown) => {
+    heardAt = Date.now();
+    reader?.hearing();
+    partial = { text, who: whoOf(from, recSource) };
     tick();
   });
   rec.onStatus((s) => {
     elapsedMs = s.elapsedMs;
+    level = s.level;
     tick();
-    if (head.state !== "ending") setHead({ state: s.state === "starting" ? "starting" : s.state });
+    if (head.state === "ending") return;
+    if (reader) reader.paused = s.state === "paused";
+    const quiet = s.state === "recording" && Date.now() - heardAt > QUIET_MS && s.level < 0.02;
+    setHead({ state: s.state === "starting" ? "starting" : s.state, pausedBy: s.state === "paused" ? (s.pausedBy ?? null) : null, quiet });
   });
   // Ended not by us (the status bar's dot, the time limit, a failure): wrap up all the same.
   rec.onEnded((e) => {
-    if (rec && head.state !== "ending") void finish(e.audio?.path ?? null, e.error?.message ?? null);
+    if (rec && head.state !== "ending") void finish(e.audio?.path ?? null, e.error ? plain(e.error) : null);
   });
-  thinking = setInterval(() => {
-    if (due(Date.now())) void think(false);
-  }, TICK_MS);
+  ticking = setInterval(() => reader?.step(), TICK_MS);
 }
 
-/** What was heard, onto the end of the note. */
+/** What was heard, onto the end of the note, without reading it back. */
 async function flush() {
   const path = head.note;
   if (!path || !unwritten.length) return;
   const lines = unwritten.splice(0);
   try {
-    await vault.process(path, (md) => {
-      const body = md.replace(/\s*$/, "");
-      // Under the heading a blank line; after the last line heard, none.
-      const joined = body.split("\n").pop()!.startsWith("- `") ? "\n" : "\n\n";
-      return body + joined + lines.join("\n") + "\n";
-    });
-    written += lines.length;
+    const adding = vault.append(path, lines.map((l) => rowOf(l) + "\n").join(""));
+    writing = adding.catch(() => {});
+    await adding;
+    written += lines.filter((l) => !l.kind).length;
   } catch (e) {
     unwritten.unshift(...lines);
-    setHead({ error: String((e as Error).message ?? e) });
+    setHead({ error: plain(e) });
   }
 }
 
-const TICK_MS = 5_000;
-/** The first take as soon as there is this much to read, */
-const FIRST_CHARS = 80;
-/** and later ones early when this much is new. */
-const MANY_CHARS = 1_500;
+/** What a voice goes by: its name, else `说话人 1`. */
+const byNumber = (n: string) => t("who.speaker", { n });
+function called(key: string) {
+  return calledBy(key, people.names, byNumber);
+}
+/** In a file of its own, not this meeting's. */
+const unnamed = (key: string) => calledBy(key, {}, byNumber);
+/** Who said a line, as the note has it; `""` when it can't be told. */
+const nameOf = (l: Line, named = called) => (l.who === "me" ? t("who.me") : l.speaker ? named(l.speaker) : "");
+const rowOf = (l: Line) => lineMd(l, nameOf(l));
 
-const said = (lines: Line[]) => lines.map((l) => l.text).join("\n");
-
-/** Time for the model to read again: soon at first, then every `every`
- * seconds, sooner when much was said; not while it can't be used. */
-function due(now: number) {
-  const n = said(open).length;
-  if (!n || reading || head.setup) return false;
-  const every = Math.max(10, prefs.every) * 1000;
-  if (!summary) return n >= FIRST_CHARS || now - looked >= Math.min(every, 20_000);
-  return n >= MANY_CHARS || now - looked >= every;
+/** Who said what is known better now: `change` says so, and how some
+ * lines are then. The note, the card and the model follow. */
+async function correct(change: () => Map<Line, Line[]>) {
+  const before = said.map(rowOf);
+  const to = change();
+  const rows = new Map<string, string>();
+  const put = (lines: Line[]) => lines.flatMap((l) => to.get(l) ?? [l]);
+  said.forEach((l, i) => {
+    const row = put([l]).map(rowOf).join("\n");
+    if (row !== before[i]) rows.set(before[i], row);
+  });
+  said = put(said);
+  unwritten = put(unwritten);
+  reader?.correct(to);
+  if (to.size) showAll();
+  else post({ kind: "people", people });
+  return rows;
 }
 
-/** The model reads what was said since it last did, one at a time: those
- * lines become a part, its take filling in beside them as it writes. */
-async function think(final: boolean) {
-  if (reading || (!open.length && (!final || !summary))) return;
-  reading = true;
-  const lines = open;
-  open = [];
-  looked = Date.now();
-  const part: Part = { id: ++nextPart, lines, take: null, thinking: true, final };
-  parts.push(part);
-  for (const gone of parts.splice(0, Math.max(0, parts.length - PARTS_MAX))) post({ kind: "drop", id: gone.id });
-  setHead({ setup: false, error: null });
-  putOpen();
-  putPart(part);
-  let text = "";
+/** The user says who a voice is: a name, or themselves (`me`). */
+async function name(voice: string, as: string | { me: true }) {
+  const old = called(voice), numbered = !people.names[voice];
+  const rows = await correct(() => {
+    if (typeof as === "string") {
+      const { [voice]: _, ...rest } = people.names;
+      people = { ...people, names: as.trim() ? { ...rest, [voice]: as.trim() } : rest };
+      return new Map();
+    }
+    people = { ...people, me: voice };
+    return new Map(said.filter((l) => !l.kind && l.speaker).map((l) => {
+      const { speaker, ...rest } = l;
+      return [l, [{ ...rest, ...spoken(undefined, speaker, people) }]];
+    }));
+  });
+  const path = head.note;
+  if (!path) return;
+  await writing;
+  const now = typeof as === "string" ? called(voice) : t("who.me");
+  // What the model wrote of `说话人 1` is about them too.
+  await vault.process(path, (md) => (numbered ? renamed(withRows(md, rows), old, now) : withRows(md, rows))).catch((e) => setHead({ error: plain(e) }));
+}
+
+/** The audio read again whole, by a model that tells voices apart: who
+ * said each line put right. Without one, or not in time, the lines stay
+ * as they are. */
+async function tellApart(from: string) {
+  const late = 45_000 + elapsedMs / 30;
   try {
-    const stream = await ai.chatStream(messages(t("ai.language"), summary, said(lines), final), (piece) => {
-      text += piece;
-      part.take = parse(text, false);
-      putPart(part);
-    }, { model: prefs.model || undefined, temperature: 0.3, maxTokens: 1200 });
-    const take = parse((await stream.done).text);
-    if (!take) throw new Error(t("error.answer"));
-    part.take = take;
-    part.thinking = false;
-    summary = take.summary || summary;
-    if (final) ending = take;
-    putPart(part);
+    const heard = await Promise.race([
+      voice.transcribe({ from }, { speakers: true, lang: prefs.lang || undefined }),
+      new Promise<null>((done) => setTimeout(() => done(null), late)),
+    ]);
+    if (!heard) return console.warn("meeting: the speakers weren't told apart in time");
+    const to = await settle(said, heard.segments, people, recSource === "both", () => new Promise((next) => setTimeout(next, 0)));
+    const rows = await correct(() => to);
+    if (rows.size && head.note) await vault.process(head.note, (md) => withRows(md, rows));
   } catch (e) {
-    // Back as it was: its lines are new again, half an answer doesn't stay.
-    parts = parts.filter((p) => p !== part);
-    post({ kind: "drop", id: part.id });
-    open = [...lines, ...open];
-    putOpen();
-    const err = e as { code?: string; message?: string };
-    setHead({ setup: needsSetup(err), error: needsSetup(err) ? null : String(err.message ?? e) });
-  } finally {
-    reading = false;
+    if (errorCode(e) !== "ERR_NO_MODEL") console.warn(`meeting: the speakers weren't told apart: ${errorText(e)}`);
   }
+}
+
+/** Nothing heard for this long while recording, and no sound: told. */
+const QUIET_MS = 45_000;
+/** The user's question, answered beside the meeting from what was said. */
+async function ask(q: string) {
+  const text = q.trim();
+  if (!text) return;
+  const answer: Answer = { id: ++nextAnswer, at: clock(elapsedMs), question: text, text: "", thinking: true };
+  answers.push(answer);
+  answers.splice(0, Math.max(0, answers.length - ANSWERS_MAX));
+  putAnswer(answer);
+  const heard = transcript([...(reader?.parts.flatMap((p) => p.lines) ?? []), ...(reader?.open ?? [])], called);
+  try {
+    const stream = await ai.chatStream(question(told(), reader?.summary ?? "", heard, text), (piece) => {
+      answer.text += piece;
+      putAnswer(answer);
+    }, { model: prefs.model || undefined, temperature: 0.3, maxTokens: TOKENS.question });
+    answer.text = (await stream.done).text.trim();
+  } catch (e) {
+    if (needsSetup(e)) setHead({ setup: true });
+    answer.error = needsSetup(e) ? t("card.setup") : plain(e);
+  }
+  answer.thinking = false;
+  putAnswer(answer);
+}
+
+/** A note of the user's, or a mark on what is being said now. */
+function mineLine(kind: "note" | "mark", text: string) {
+  if (!rec || head.state === "idle" || head.state === "ending") return;
+  add({ at: clock(elapsedMs), ms: elapsedMs, text, kind });
+}
+
+function mark() {
+  const last = reader?.recent.findLast((l) => !l.kind);
+  mineLine("mark", partial.text.trim() || last?.text || t("mark.moment"));
+}
+
+async function pause() {
+  pausedByUser = true;
+  await rec?.pause();
+}
+
+async function resume() {
+  pausedByUser = false;
+  await rec?.resume();
 }
 
 async function stop() {
   if (!rec || head.state === "ending" || head.state === "idle") return;
+  closeOffer();
   setHead({ state: "ending" });
   let audioPath: string | null = null;
   let error: string | null = null;
@@ -239,79 +436,213 @@ async function stop() {
     const done = await rec.stop({ to: `recordings/${stamp}.m4a` });
     audioPath = done.audio?.path ?? null;
     // Whatever the last events didn't bring.
-    for (const s of done.segments.slice(written + unwritten.length)) {
-      if (s.text.trim()) heardLine(s.text.trim(), s.endMs);
+    for (const s of done.segments.slice(written + unwritten.filter((l) => !l.kind).length)) {
+      if (s.text.trim()) heardLine(s);
     }
   } catch (e) {
-    error = String((e as Error).message ?? e);
+    error = plain(e);
   }
   await finish(audioPath, error);
 }
 
-/** The meeting is over: the rest into the note, its summary at the top, the audio under it. */
+/** The meeting is over: the rest into the note, the meeting written above
+ * what was said, the audio with it. */
 async function finish(audioPath: string | null, error: string | null) {
   rec = null;
-  partial = "";
-  setHead({ state: "ending" });
+  partial = blankHeard();
+  level = 0;
+  setHead({ state: "ending", quiet: false, pausedBy: null });
   tick();
   if (flushing) clearTimeout(flushing);
-  if (thinking) clearInterval(thinking);
-  flushing = thinking = null;
+  if (ticking) clearInterval(ticking);
+  flushing = ticking = null;
   await flush();
-  while (reading) await new Promise((r) => setTimeout(r, 200));
-  if (!head.setup) await think(true);
+  if (audioPath && prefs.speakers) await tellApart(audioPath);
+  await reader?.end();
   const path = head.note;
-  if (path) {
-    let embed = "";
-    if (audioPath) {
-      const saved = await call("atomd.vault.attach", { to: path, name: `${stamp}.m4a`, from: audioPath }).catch(() => null);
-      if (saved) embed = saved.markdown + "\n\n";
-    }
-    const last = ending ?? parts.findLast((p) => p.take)?.take ?? null;
-    const points = ending?.points ?? [];
-    const next = last?.suggestions ?? [];
-    const top = [
-      embed,
-      summary ? summary + "\n\n" : "",
-      points.length ? `### ${t("note.points")}\n\n${points.map((p) => "- " + p).join("\n")}\n\n` : "",
-      ending && next.length ? `### ${t("note.next")}\n\n${next.map((p) => "- " + p).join("\n")}\n\n` : "",
-    ].join("");
-    const heading = `## ${t("note.summary")}\n`;
-    await vault.process(path, (md) => (md.includes(heading) ? md.replace(heading, heading + "\n" + top) : top + md)).catch(() => {});
-    toast.show(t("done", { note: path.split("/").pop()!.replace(/\.md$/, "") }));
-  }
+  if (path) await writeUp(path, audioPath);
   auto = false;
+  // The calls on now were recorded: not offered again while they go on.
+  calls.declineAll();
   setHead({ state: "idle", error: error ?? head.error });
+  void lookBack();
 }
+
+/** The meeting written into its note above what was said: the audio, the
+ * summary, decisions, who does what, the parts, the user's notes, the
+ * answers; its properties at the top. */
+async function writeUp(path: string, audioPath: string | null) {
+  let embed = "";
+  if (audioPath) {
+    const saved = await vault.attach(path, `${stamp}.m4a`, { from: audioPath }).catch(() => null);
+    if (saved) embed = saved.markdown;
+  }
+  if (!reader) return;
+  await putResult(path, reader, embed, answers.filter((a) => a.text && !a.error)).catch(() => {});
+  const { topic } = reader.result();
+  const minutes = Math.max(1, Math.round(elapsedMs / 60_000));
+  await vault.setFrontmatter(path, { set: { duration: minutes, ...(topic ? { topic } : {}) } }).catch(() => {});
+  toast.show(t("done", { note: named(path) }));
+}
+
+const named = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
+
+const CATALOGS = [en, zhCN, zhTW];
+const inAll = (key: keyof typeof en) => CATALOGS.map((c) => c[key]);
+const titles: Titles = {
+  summary: inAll("note.summary"), parts: inAll("note.parts"), mine: inAll("note.mine"), answers: inAll("note.answers"),
+  transcript: inAll("note.transcript"), me: inAll("who.me"), them: inAll("who.them"), speaker: inAll("who.speaker"),
+};
+
+/** What the reader made of the meeting, in its file: in place of what a
+ * read before put there. */
+async function putResult(path: string, from: Reader, embed: string, asked: Answer[]) {
+  const r: Result = from.result();
+  await vault.process(path, (md) => place(md, {
+    embed, summary: r.summary, decisions: r.decisions, todos: r.todos, open: r.open, next: r.next, chapters: r.chapters,
+    mine: from.mine, answers: asked,
+    words: {
+      summary: t("note.summary"), decisions: t("note.decisions"), todos: t("note.todos"), open: t("note.open"),
+      next: t("note.next"), parts: t("note.parts"), mine: t("note.mine"), answers: t("note.answers"),
+      question: t("note.question"), answer: t("note.answer"), mark: "⭐", note: "✎",
+    },
+  }, titles));
+}
+
+// ------------------------------------------------------------ a meeting already over
+
+/** Reads a meeting that is already written down: only its end. */
+async function readOver(lines: Line[], named = unnamed): Promise<{ reader: Reader; error: unknown | null }> {
+  let error: unknown | null = null;
+  const nothing = () => {};
+  const over = new Reader({
+    now: Date.now, told: () => ({ ...told(), called: named }), pace: () => prefs.pace, model,
+    shown: { part: nothing, drop: nothing, open: nothing, say: nothing, outcome: (e) => (error = e) },
+  });
+  over.paused = true;
+  for (const line of lines) over.add(line);
+  return { reader: over, error: (await over.end()) ? null : error };
+}
+
+/** The files being summarized again. */
+const again = new Set<string>();
+
+/** Summarizes the meeting in file `path` again from what was said: one
+ * whose end failed, or that atomd ended in the middle of. */
+async function resummarize(path: string | null) {
+  if (!path || again.has(path)) return;
+  // The one on is summed up when it ends.
+  if (path === head.note && head.state !== "idle") return;
+  again.add(path);
+  try {
+    await load();
+    const md = (await vault.read(path)).text ?? "";
+    const lines = linesOf(md, titles);
+    if (!lines) return toast.show(t("again.none"));
+    toast.show(t("again.working"));
+    const { reader: over, error } = await readOver(lines);
+    if (error) throw error;
+    await putResult(path, over, "", []);
+    const { topic } = over.result();
+    const minutes = Math.max(1, Math.round(lines[lines.length - 1].ms / 60_000));
+    const timed = /^---\n(?:(?!---)[^\n]*\n)*?duration:/.test(md);
+    await vault.setFrontmatter(path, { set: { ...(timed ? {} : { duration: minutes }), ...(topic ? { topic } : {}) } }).catch(() => {});
+    toast.show(t("again.done", { note: named(path) }));
+    void lookBack();
+  } catch (e) {
+    toast.show(t("again.failed", { error: needsSetup(e) ? t("card.setup") : plain(e) }));
+  } finally {
+    again.delete(path);
+  }
+}
+
+// ------------------------------------------------------------ a recording left behind
+
+/** A recording atomd kept when it ended mid-meeting: a note of its own,
+ * the audio in it, and what was said once it is transcribed. */
+recording.onRecovered(async ({ path: audioPath }) => {
+  await load();
+  const at = now();
+  const path = `${folder()}/${at.date} ${at.time.replace(":", "-")} ${t("note.recovered")}.md`;
+  try {
+    await vault.create(path, { text: meetingMd({ date: at.date, time: at.time, app: null, title: t("note.recovered"), transcript: t("note.transcript") }) });
+    const saved = await vault.attach(path, audioPath.split("/").pop()!, { from: audioPath });
+    toast.show(t("recovered.saved"));
+    const lang = prefs.lang || undefined;
+    const heard = await voice.transcribe({ from: audioPath }, { speakers: true, lang })
+      .catch(() => voice.transcribe({ from: audioPath }, { timestamps: true, lang }));
+    const each = new Voices();
+    const lines: Line[] = heard.segments.filter((s) => s.text.trim()).map((s) => ({
+      at: clock(s.startMs ?? 0), ms: s.startMs ?? 0, text: s.text.trim(), ...(s.speaker ? { speaker: each.key(s.speaker) } : {}),
+    }));
+    await vault.append(path, lines.map((l) => lineMd(l, nameOf(l, unnamed)) + "\n").join(""));
+    // No model, or it failed: the transcript and the audio will do.
+    const { reader: over } = await readOver(lines);
+    await putResult(path, over, saved.markdown, []);
+    toast.show(t("recovered.done", { note: named(path) }));
+  } catch (e) {
+    toast.show(t("recovered.failed", { error: plain(e) }));
+  }
+});
 
 // ------------------------------------------------------------ noticing a call
 
 const calls = new Calls((app) => listed(prefs.ignore, app));
-/** The call ended: asked once whether to stop. */
-let askedOver = false;
+/** The call ended: offered once to stop. */
+let offeredOver = false;
+/** The call it offered to record, until answered. */
+let offered: { id: string; name: string } | null = null;
+
+const NOTE_CALL = "call";
+const NOTE_OVER = "over";
+
+function closeOffer() {
+  offered = null;
+  void notifications.close(NOTE_CALL).catch(() => {});
+  void notifications.close(NOTE_OVER).catch(() => {});
+  if (head.offer) setHead({ offer: null });
+}
 
 async function look(now = Date.now()) {
   if (head.state === "recording" || head.state === "paused") {
-    if (auto && !askedOver && calls.over(now)) {
-      askedOver = true;
-      if (await dialog.confirm(t("over.title"), { message: t("over.message"), confirmLabel: t("over.stop") })) await stop();
+    if (auto && !offeredOver && !pausedByUser && calls.over(now)) {
+      offeredOver = true;
+      setHead({ offer: { kind: "over" } });
+      void notifications.show(NOTE_OVER, { title: t("over.title"), body: t("over.message") }).catch(() => {});
     }
     return;
   }
-  const call = calls.started(now);
-  if (!call || !prefs.ask || head.state !== "idle" || asking) return;
-  asking = true;
-  try {
-    if (await dialog.confirm(t("ask.title", { app: call.name }), { message: t("ask.message"), confirmLabel: t("ask.start") })) {
-      auto = true;
-      await start(call.name);
-    } else {
-      calls.decline(call.id);
-    }
-  } finally {
-    asking = false;
+  if (offered) {
+    // The call it offered ended unanswered: the offer goes with it.
+    if (!calls.ongoing(offered.id)) closeOffer();
+    return;
   }
+  const call = calls.started(now);
+  if (!call || !prefs.ask || head.state !== "idle") return;
+  offered = call;
+  setHead({ offer: { kind: "call", app: call.name } });
+  void notifications.show(NOTE_CALL, { title: t("ask.title", { app: call.name }), body: t("ask.message") }).catch(() => {});
 }
+
+/** The user took the offer: on the card or by pressing the notification. */
+async function accept() {
+  const kind = head.offer?.kind;
+  if (kind === "over") return void stop();
+  const call = offered;
+  if (!call) return;
+  auto = true;
+  offeredOver = false;
+  await start(call.name);
+}
+
+function dismiss() {
+  if (head.offer?.kind === "call" && offered) calls.decline(offered.id);
+  closeOffer();
+}
+
+notifications.onPressed(({ id }) => {
+  if (id === NOTE_CALL || id === NOTE_OVER) void accept();
+});
 
 audio.onChanged((apps) => {
   calls.see(apps, Date.now());
@@ -321,6 +652,7 @@ void load().then(async () => {
   calls.see(await audio.listApps().catch(() => []), Date.now());
   // Time passing makes a call long enough, or over.
   setInterval(() => void look(), 2_000);
+  void lookBack();
 });
 
 // ------------------------------------------------------------ the user
@@ -328,20 +660,31 @@ void load().then(async () => {
 panel.onMessage<Ask>(({ data }) => {
   if (!data || typeof data !== "object") return;
   if ("ask" in data) return void showAll();
+  if ("write" in data) return void (data.write.trim() && mineLine("note", data.write.trim()));
+  if ("question" in data) return void ask(data.question);
+  if ("voice" in data) return void name(data.voice, data.name);
+  if ("me" in data) return void name(data.me, { me: true });
+  if ("open" in data) return void workspace.openFile(data.open);
   switch (data.do) {
     case "start": return void start();
     case "stop": return void stop();
-    case "pause": return void rec?.pause();
-    case "resume": return void rec?.resume();
+    case "pause": return void pause();
+    case "resume": return void resume();
+    case "mark": return mark();
+    case "accept": return void accept();
+    case "dismiss": return dismiss();
     case "refresh":
       setHead({ setup: false });
-      return void think(false);
+      reader?.retry();
+      return void reader?.read();
     case "note": if (head.note) void workspace.openFile(head.note); return;
   }
 });
 
-commands.onInvoked((id) => {
+commands.onInvoked((id, { path }) => {
   if (id === "meeting.start") void start();
   else if (id === "meeting.stop") void stop();
+  else if (id === "meeting.mark") mark();
+  else if (id === "meeting.resummarize") void resummarize(path);
   else if (id === "meeting.open-card") void openCard(head.state !== "idle");
 });

@@ -6,9 +6,9 @@ declarations name one. Know its terms first:
 
 - **Desktop only.** The phone has no engine to load it in; there each
   declaration's fallback draws.
-- **Signed, loaded when atomd starts.** An unsigned part, or one installed
-  since atomd started, isn't loaded until a restart (while developing,
-  `nsh run desktop --extension`, below).
+- **Signed.** Installed, updated or removed, it is taken up or let go at
+  once, without a restart. An unsigned part isn't loaded (while
+  developing, `nsh run desktop --extension`, below).
 - **No isolation.** It runs with atomd's own access, in atomd's engine:
   the plugin's grants name what it calls, but nothing stops a part that
   loops, leaks or throws from slowing atomd. The plugin's limits (memory,
