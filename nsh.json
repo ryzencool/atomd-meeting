@@ -1,5 +1,5 @@
 {
-  "build": 1,
+  "build": 2,
   "capabilities": {
     "clipboard": true,
     "host": [
@@ -36,5 +36,5 @@
   "id": "dev.atomd.plugin.meeting",
   "name": "meeting",
   "theme": "atomd/theme.json",
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

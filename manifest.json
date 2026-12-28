@@ -180,7 +180,7 @@
   "icon": "icon.svg",
   "id": "meeting",
   "name": "%plugin.name%",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "grants": {
     "clipboard": true
   },
